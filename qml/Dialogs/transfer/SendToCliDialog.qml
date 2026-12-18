@@ -120,6 +120,10 @@ BaseDialog {
         root._active = false;
     }
 
+    function isValidRoomCode(code) {
+        return /^[0-9A-Za-z_-]{4,32}$/.test(code || "");
+    }
+
     function copyToClipboard(text) {
         codeClipboard.text = text;
         codeClipboard.selectAll();
@@ -130,6 +134,14 @@ BaseDialog {
         target: FileTransferBridge
 
         function onRoomCodeReady(roomCode) {
+            if (!root.isValidRoomCode(roomCode)) {
+                root._roomCode = "";
+                root._active = false;
+                root._done = false;
+                root._errorText = qsTr("Received invalid pickup code from signaling server.");
+                FileTransferBridge.cancel();
+                return;
+            }
             root._roomCode = roomCode;
         }
 
@@ -312,7 +324,10 @@ BaseDialog {
                     anchors.margins: -6
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.copyToClipboard("dv transfer recv " + root._roomCode)
+                    onClicked: {
+                        if (root.isValidRoomCode(root._roomCode))
+                            root.copyToClipboard("dv transfer recv " + root._roomCode);
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-﻿#include "DsccBridge.h"
+#include "DsccBridge.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -12,6 +12,11 @@
 #include <QStringList>
 #include <QTimer>
 #include <algorithm>
+#ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "AppConfig.h"
 #include "SentryBridge.h"
@@ -138,6 +143,164 @@ bool isDomainInactive(const dscc::DomainInfo &info)
 {
     return info.domain_status == dscc::db::kDomainStatusClosed || isDomainCreateFailed(info);
 }
+
+QString normalizePublicKeyHex(const QString &key)
+{
+    QString normalized = key.trimmed().toLower();
+    if (normalized.startsWith(QStringLiteral("0x")))
+    {
+        normalized.remove(0, 2);
+    }
+    return normalized;
+}
+
+bool isRegularNonSymlinkFile(const QString &path)
+{
+    const QFileInfo info(path);
+    if (info.isSymLink() || !info.exists() || !info.isFile())
+    {
+        return false;
+    }
+#ifndef Q_OS_WIN
+    const QByteArray encoded = QFile::encodeName(path);
+    const int fd = ::open(encoded.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+    {
+        return false;
+    }
+    struct stat st{};
+    const bool isReg = (::fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+    ::close(fd);
+    return isReg;
+#else
+    return true;
+#endif
+}
+
+#ifdef Q_OS_LINUX
+QString canonicalizeWithMissingTail(const QString &rawPath)
+{
+    QFileInfo info(rawPath);
+    QString canonical = info.canonicalFilePath();
+    if (!canonical.isEmpty())
+    {
+        return QDir::cleanPath(canonical);
+    }
+
+    QString absPath = QDir::cleanPath(info.absoluteFilePath());
+    QStringList tail;
+    QDir cur(absPath);
+    while (true)
+    {
+        const QFileInfo curInfo(cur.path());
+        if (curInfo.exists())
+        {
+            QString base = curInfo.canonicalFilePath();
+            if (base.isEmpty())
+            {
+                base = QDir::cleanPath(curInfo.absoluteFilePath());
+            }
+            for (int i = tail.size() - 1; i >= 0; --i)
+            {
+                base = QDir(base).filePath(tail.at(i));
+            }
+            return QDir::cleanPath(base);
+        }
+        const QString name = curInfo.fileName();
+        if (name.isEmpty())
+        {
+            return absPath;
+        }
+        tail.append(name);
+        if (!cur.cdUp())
+        {
+            return absPath;
+        }
+    }
+}
+
+bool pathIsEqualOrUnder(const QString &candidate, const QString &root)
+{
+    const QString cleanCandidate = QDir::cleanPath(candidate);
+    const QString cleanRoot = QDir::cleanPath(root);
+    if (cleanCandidate.isEmpty() || cleanRoot.isEmpty() || cleanRoot == QLatin1String("/"))
+    {
+        return false;
+    }
+    if (cleanCandidate == cleanRoot)
+    {
+        return true;
+    }
+    const QString prefix = cleanRoot.endsWith(QLatin1Char('/')) ? cleanRoot : (cleanRoot + QLatin1Char('/'));
+    return cleanCandidate.startsWith(prefix);
+}
+
+bool isPathInsideSecurityDomain(const QString &path, dscc::UserAssets *assets)
+{
+    const QString resolved = canonicalizeWithMissingTail(path);
+    if (resolved.isEmpty())
+    {
+        return false;
+    }
+
+    // 1. Check active dm-crypt/LUKS mounts under /mnt/ from /proc/self/mounts
+    QFile mountsFile(QStringLiteral("/proc/self/mounts"));
+    if (mountsFile.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        while (!mountsFile.atEnd())
+        {
+            const QByteArray line = mountsFile.readLine();
+            const QList<QByteArray> parts = line.split(' ');
+            if (parts.size() < 2)
+            {
+                continue;
+            }
+            const QString device = QString::fromUtf8(parts.at(0));
+            QString mountPoint = QString::fromUtf8(parts.at(1));
+            mountPoint.replace(QStringLiteral("\\040"), QStringLiteral(" "));
+            if (device.startsWith(QStringLiteral("/dev/mapper/")) && mountPoint.startsWith(QStringLiteral("/mnt/")) &&
+                pathIsEqualOrUnder(resolved, mountPoint))
+            {
+                return true;
+            }
+        }
+    }
+
+    // 2. Check all known instances (both device-mode /mnt/<instance_code> and directory-mode disk_partition)
+    if (assets)
+    {
+        const QList<dscc::DomainInfo> domains = assets->ListDomains();
+        for (const dscc::DomainInfo &domain : domains)
+        {
+            const QList<dscc::InstanceInfo> instances = assets->ListInstances(domain.domain_code);
+            for (const dscc::InstanceInfo &inst : instances)
+            {
+                const QString instCode = inst.instance_code.trimmed();
+                if (!instCode.isEmpty() && !instCode.contains(QLatin1Char('/')) && instCode != QLatin1String(".") &&
+                    instCode != QLatin1String(".."))
+                {
+                    const QString mntRoot = QStringLiteral("/mnt/") + instCode;
+                    if (pathIsEqualOrUnder(resolved, mntRoot))
+                    {
+                        return true;
+                    }
+                }
+                const QString diskPart = inst.disk_partition.trimmed();
+                if (diskPart.startsWith(QLatin1Char('/')))
+                {
+                    const QString resolvedRoot = canonicalizeWithMissingTail(diskPart);
+                    if (pathIsEqualOrUnder(resolved, resolvedRoot))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    return false;
+}
+#endif
 
 QString variantMapText(const QVariantMap &map)
 {
@@ -309,7 +472,9 @@ void DsccBridge::initialize()
                 break;
             }
 
-            SentryBridge::addBreadcrumb(QStringLiteral("dscc.core"), level, message, data);
+            const QString safeMessage = SentryBridge::redactText(message);
+            const QVariantMap safeData = SentryBridge::redactMap(data);
+            SentryBridge::addBreadcrumb(QStringLiteral("dscc.core"), level, safeMessage, safeData);
         });
 #endif
 
@@ -1002,6 +1167,10 @@ void DsccBridge::deleteMessage(const QString &messageCode)
 QString DsccBridge::encryptedTargetFilePath(const QString &sourceFile, const QString &outputDir) const
 {
     const QFileInfo sourceInfo(sourceFile.trimmed());
+    if (sourceInfo.isSymLink())
+    {
+        return QString();
+    }
     const QString sourceName = sourceInfo.fileName().trimmed();
     if (sourceName.isEmpty())
     {
@@ -1015,12 +1184,21 @@ QString DsccBridge::encryptedTargetFilePath(const QString &sourceFile, const QSt
         return QString();
     }
 
+    const QFileInfo targetDirInfo(targetDirPath);
+    if (targetDirInfo.isSymLink())
+    {
+        return QString();
+    }
+
     QDir targetDir(targetDirPath);
     const QString targetName = sourceName + QStringLiteral(".sealed");
     QString candidate = QDir::cleanPath(targetDir.filePath(targetName));
-    if (!QFileInfo::exists(candidate))
     {
-        return candidate;
+        const QFileInfo candInfo(candidate);
+        if (!candInfo.exists() && !candInfo.isSymLink())
+        {
+            return candidate;
+        }
     }
 
     for (int i = 1; i < 10000; ++i)
@@ -1028,7 +1206,8 @@ QString DsccBridge::encryptedTargetFilePath(const QString &sourceFile, const QSt
         const QString candidateName =
             sourceName + QStringLiteral(" (") + QString::number(i) + QStringLiteral(").sealed");
         candidate = QDir::cleanPath(targetDir.filePath(candidateName));
-        if (!QFileInfo::exists(candidate))
+        const QFileInfo candInfo(candidate);
+        if (!candInfo.exists() && !candInfo.isSymLink())
         {
             return candidate;
         }
@@ -1037,11 +1216,13 @@ QString DsccBridge::encryptedTargetFilePath(const QString &sourceFile, const QSt
     return QString();
 }
 
-void DsccBridge::encryptFile(const QString &sourceFile, const QString &targetFile, const QString &publicKey)
+void DsccBridge::encryptFile(const QString &sourceFile, const QString &targetFile, const QString &publicKey,
+                             const QString &domainCode)
 {
     const QString trimmedSourceFile = sourceFile.trimmed();
     const QString trimmedTargetFile = targetFile.trimmed();
     const QString trimmedPublicKey = publicKey.trimmed();
+    const QString trimmedDomainCode = domainCode.trimmed();
 
     auto emitFailure = [this, trimmedSourceFile, trimmedTargetFile](const dscc::Notification &notification) {
         emit encryptFileFailed(0, trimmedSourceFile, trimmedTargetFile, notification);
@@ -1050,8 +1231,7 @@ void DsccBridge::encryptFile(const QString &sourceFile, const QString &targetFil
     if (!m_assets)
     {
         qWarning().noquote() << QStringLiteral("[DsccBridge] encryptFile rejected because UserAssets is not "
-                                               "initialized source=\"%1\" target=\"%2\"")
-                                    .arg(trimmedSourceFile, trimmedTargetFile);
+                                               "initialized");
         emitFailure(dscc::Notification());
         return;
     }
@@ -1064,36 +1244,59 @@ void DsccBridge::encryptFile(const QString &sourceFile, const QString &targetFil
     }
 
     QFileInfo sourceInfo(trimmedSourceFile);
-    if (!sourceInfo.isFile())
+    if (!isRegularNonSymlinkFile(trimmedSourceFile))
     {
         qWarning().noquote() << QStringLiteral(
-                                    "[DsccBridge] encryptFile rejected because source file was not found source=\"%1\"")
-                                    .arg(trimmedSourceFile);
+            "[DsccBridge] encryptFile rejected because source file is missing, a symlink, or not a "
+            "regular file");
         emitFailure(dscc::Notification(dscc::Notification::kCryptoEncryptSourceFileNotFound, dscc::Notification::kError,
-                                       {{QStringLiteral("path"), trimmedSourceFile}}));
+                                       {{QStringLiteral("path"), sourceInfo.fileName()}}));
         return;
     }
 
-    if (trimmedTargetFile.isEmpty())
+#ifdef Q_OS_LINUX
+    if (isPathInsideSecurityDomain(trimmedSourceFile, m_assets.get()))
     {
         qWarning().noquote() << QStringLiteral(
-                                    "[DsccBridge] encryptFile rejected because target file is empty source=\"%1\"")
-                                    .arg(trimmedSourceFile);
+            "[DsccBridge] encryptFile rejected because source file is inside a security domain");
+        emitFailure(dscc::Notification());
+        return;
+    }
+#endif
+
+    if (trimmedTargetFile.isEmpty())
+    {
+        qWarning().noquote() << QStringLiteral("[DsccBridge] encryptFile rejected because target file is empty");
         emitFailure(
             dscc::Notification(dscc::Notification::kCryptoEncryptDestinationFileEmpty, dscc::Notification::kError));
         return;
     }
 
     QFileInfo targetInfo(trimmedTargetFile);
-    if (targetInfo.fileName().trimmed().isEmpty() || targetInfo.isDir())
+    if (targetInfo.fileName().trimmed().isEmpty() || targetInfo.isDir() || targetInfo.isSymLink())
     {
-        qWarning().noquote()
-            << QStringLiteral(
-                   "[DsccBridge] encryptFile rejected because target path is not a file source=\"%1\" target=\"%2\"")
-                   .arg(trimmedSourceFile, trimmedTargetFile);
+        qWarning().noquote() << QStringLiteral(
+            "[DsccBridge] encryptFile rejected because target path is invalid or a symlink");
         emitFailure(dscc::Notification());
         return;
     }
+
+    if (targetInfo.exists())
+    {
+        qWarning().noquote() << QStringLiteral("[DsccBridge] encryptFile rejected because target file already exists");
+        emitFailure(dscc::Notification());
+        return;
+    }
+
+#ifdef Q_OS_LINUX
+    if (isPathInsideSecurityDomain(trimmedTargetFile, m_assets.get()))
+    {
+        qWarning().noquote() << QStringLiteral(
+            "[DsccBridge] encryptFile rejected because target path is inside a security domain");
+        emitFailure(dscc::Notification());
+        return;
+    }
+#endif
 
     const QString sourceAbs = QDir::cleanPath(sourceInfo.absoluteFilePath());
     const QString targetAbs = QDir::cleanPath(targetInfo.absoluteFilePath());
@@ -1104,39 +1307,112 @@ void DsccBridge::encryptFile(const QString &sourceFile, const QString &targetFil
 #endif
     if (samePath)
     {
-        qWarning().noquote()
-            << QStringLiteral("[DsccBridge] encryptFile rejected because source and target are the same source=\"%1\"")
-                   .arg(trimmedSourceFile);
+        qWarning().noquote() << QStringLiteral(
+            "[DsccBridge] encryptFile rejected because source and target are the same");
         emitFailure(dscc::Notification());
         return;
     }
 
-    if (trimmedPublicKey.isEmpty())
+    // Resolve and validate the authoritative domain public key from local UserAssets
+    // rather than trusting an arbitrary caller-supplied publicKey.
+    QString authoritativePublicKey;
+    if (!trimmedDomainCode.isEmpty())
     {
-        qWarning().noquote()
-            << QStringLiteral(
-                   "[DsccBridge] encryptFile rejected because public key is empty source=\"%1\" target=\"%2\"")
-                   .arg(trimmedSourceFile, trimmedTargetFile);
-        emitFailure(dscc::Notification(dscc::Notification::kCryptoEncryptPublicKeyEmpty, dscc::Notification::kError));
-        return;
+        const auto domainInfo = m_assets->DetailDomainInfo(trimmedDomainCode);
+        if (!domainInfo.has_value())
+        {
+            qWarning().noquote()
+                << QStringLiteral("[DsccBridge] encryptFile rejected because domain was not found domainCode=\"%1\"")
+                       .arg(trimmedDomainCode);
+            emitFailure(dscc::Notification());
+            return;
+        }
+        if (isDomainInactive(*domainInfo))
+        {
+            qWarning().noquote()
+                << QStringLiteral("[DsccBridge] encryptFile rejected because domain is inactive domainCode=\"%1\"")
+                       .arg(trimmedDomainCode);
+            emitFailure(dscc::Notification());
+            return;
+        }
+        authoritativePublicKey = domainInfo->domain_pub_key.trimmed();
+        if (authoritativePublicKey.isEmpty())
+        {
+            qWarning().noquote() << QStringLiteral(
+                                        "[DsccBridge] encryptFile rejected because domain public key is empty "
+                                        "domainCode=\"%1\"")
+                                        .arg(trimmedDomainCode);
+            emitFailure(
+                dscc::Notification(dscc::Notification::kCryptoEncryptPublicKeyEmpty, dscc::Notification::kError));
+            return;
+        }
+        if (!trimmedPublicKey.isEmpty() &&
+            normalizePublicKeyHex(trimmedPublicKey) != normalizePublicKeyHex(authoritativePublicKey))
+        {
+            qWarning().noquote() << QStringLiteral(
+                                        "[DsccBridge] encryptFile rejected because supplied public key does not match "
+                                        "domainCode=\"%1\"")
+                                        .arg(trimmedDomainCode);
+            emitFailure(dscc::Notification());
+            return;
+        }
+    }
+    else
+    {
+        if (trimmedPublicKey.isEmpty())
+        {
+            qWarning().noquote() << QStringLiteral("[DsccBridge] encryptFile rejected because public key is empty");
+            emitFailure(
+                dscc::Notification(dscc::Notification::kCryptoEncryptPublicKeyEmpty, dscc::Notification::kError));
+            return;
+        }
+        const QString wantKey = normalizePublicKeyHex(trimmedPublicKey);
+        const QList<dscc::DomainInfo> domains = m_assets->ListDomains();
+        for (const dscc::DomainInfo &domain : domains)
+        {
+            if (isDomainInactive(domain))
+            {
+                continue;
+            }
+            const QString candidateKey = domain.domain_pub_key.trimmed();
+            if (!candidateKey.isEmpty() && normalizePublicKeyHex(candidateKey) == wantKey)
+            {
+                authoritativePublicKey = candidateKey;
+                break;
+            }
+        }
+        if (authoritativePublicKey.isEmpty())
+        {
+            qWarning().noquote() << QStringLiteral(
+                "[DsccBridge] encryptFile rejected because public key does not match any active "
+                "domain");
+            emitFailure(dscc::Notification());
+            return;
+        }
     }
 
     QDir targetParent = targetInfo.absoluteDir();
+    if (QFileInfo(targetParent.absolutePath()).isSymLink())
+    {
+        qWarning().noquote() << QStringLiteral(
+            "[DsccBridge] encryptFile rejected because target parent directory is a symlink");
+        emitFailure(dscc::Notification());
+        return;
+    }
     if (!targetParent.exists() && !targetParent.mkpath(QStringLiteral(".")))
     {
-        qWarning().noquote() << QStringLiteral("[DsccBridge] encryptFile rejected because target parent cannot be "
-                                               "created source=\"%1\" target=\"%2\"")
-                                    .arg(trimmedSourceFile, trimmedTargetFile);
+        qWarning().noquote() << QStringLiteral(
+            "[DsccBridge] encryptFile rejected because target parent cannot be created");
         emitFailure(dscc::Notification());
         return;
     }
 
-    const dscc::Handle handle = m_assets->EncryptFile(trimmedSourceFile, trimmedTargetFile, trimmedPublicKey);
+    const dscc::Handle handle = m_assets->EncryptFile(trimmedSourceFile, trimmedTargetFile, authoritativePublicKey);
     const uint32_t operationId = handle.GetOperationId();
     m_encryptFileOperations.insert(operationId, FileCryptoOperation{trimmedSourceFile, trimmedTargetFile});
-    qInfo().noquote() << QStringLiteral("[DsccBridge] encryptFile submitted operationId=%1 source=\"%2\" target=\"%3\"")
+    qInfo().noquote() << QStringLiteral("[DsccBridge] encryptFile submitted operationId=%1 domainCode=\"%2\"")
                              .arg(operationId)
-                             .arg(trimmedSourceFile, trimmedTargetFile);
+                             .arg(trimmedDomainCode);
     Q_UNUSED(handle);
 }
 
@@ -1657,8 +1933,8 @@ void DsccBridge::updateDomainDesc(const QString &domainCode, const QString &desc
 
 void DsccBridge::addUserToDomain(const QString &domainCode, const QString &userId)
 {
-    qInfo().noquote() << QStringLiteral("[DsccBridge] addUserToDomain called domainCode=\"%1\" userId=\"%2\"")
-                             .arg(domainCode, userId);
+    qInfo().noquote() << QStringLiteral("[DsccBridge] addUserToDomain called domainCode=\"%1\" userIdHash=%2")
+                             .arg(domainCode, logHash(userId));
 
     const QString trimmedDomainCode = domainCode.trimmed();
     const QString trimmedUserId = userId.trimmed();

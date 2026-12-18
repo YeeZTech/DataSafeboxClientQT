@@ -360,6 +360,7 @@ Item {
         id: encryptFileDialog
         parent: root
         dim: false  // Dimming is handled by dialogBackdrop so only this page is covered
+        domainCode: root.currentDomainCode
         domainName: root.domainName
         domainPubKey: root.domainPubKey
         domainInactive: root.isDomainInactive

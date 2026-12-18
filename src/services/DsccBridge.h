@@ -1,4 +1,4 @@
-﻿#ifndef DSCCBRIDGE_H
+#ifndef DSCCBRIDGE_H
 #define DSCCBRIDGE_H
 
 #include <QHash>
@@ -51,7 +51,8 @@ class DsccBridge : public QObject
     Q_INVOKABLE void readMessage(const QString &messageCode);
     Q_INVOKABLE void readAllMessages();
     Q_INVOKABLE void deleteMessage(const QString &messageCode);
-    Q_INVOKABLE void encryptFile(const QString &sourceFile, const QString &targetFile, const QString &publicKey);
+    Q_INVOKABLE void encryptFile(const QString &sourceFile, const QString &targetFile, const QString &publicKey,
+                                 const QString &domainCode = QString());
     Q_INVOKABLE QString encryptedTargetFilePath(const QString &sourceFile, const QString &outputDir) const;
 
   signals:

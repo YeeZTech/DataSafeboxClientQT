@@ -23,6 +23,7 @@ BaseDialog {
     // Properties (backward compatible)
     property string selectedFilePath: ""
     property string selectedOutputPath: ""
+    property string domainCode: ""
     property string domainName: ""
     property string domainPubKey: ""
     // 安全域已停用（已关闭/创建失败）：弹窗正常打开，但"加密文件"按钮置灰并提示 (PRD 3.3)
@@ -257,7 +258,7 @@ BaseDialog {
         root._currentTargetFile = targetFile;
         root._currentModelIndex = next.modelIndex;
         root._encryptProgress = Math.round((root._encryptDone / Math.max(1, root._encryptTotal)) * 100);
-        DsccBridge.encryptFile(next.file, targetFile, root._currentPubKey);
+        DsccBridge.encryptFile(next.file, targetFile, root._currentPubKey, root.domainCode);
     }
 
     function _completeCurrentEncryption(status, message) {
@@ -277,7 +278,7 @@ BaseDialog {
     }
 
     function _startEncryptionWithBridge() {
-        if (root._encrypting)
+        if (root._encrypting || root.domainInactive)
             return;
         for (var r = 0; r < pathListModel.count; r++) {
             if (pathListModel.get(r).status === "failed") {
