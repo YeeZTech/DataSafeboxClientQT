@@ -1,111 +1,179 @@
-// 写日志到 C:\Temp\datasafe_install.log，方便排查问题
-var LOG_FILE = "C:\\Temp\\datasafe_install.log";
+var APP_DISPLAY_NAME = "\u6570\u636e\u5b89\u5168\u67dc\u63a7\u5236\u53f0";
+var MAINTENANCE_FILES = ["components.xml", "maintenancetool.exe", "maintenancetool.dat", "maintenancetool.ini"];
 
 function log(msg) {
     try {
-        var ps = "Add-Content -Path '" + LOG_FILE + "' -Value (\"[\" + (Get-Date -Format 'HH:mm:ss') + \"] " + msg.replace(/'/g, "") + "\")";
-        installer.execute("powershell.exe", ["-NoProfile", "-Command", ps]);
-    } catch(e) {}
+        console.log("[DataSafeboxInstaller] " + msg);
+    } catch (e) {}
 }
 
 function Controller() {
-    try {
-        // 确保日志目录存在
-        installer.execute("powershell.exe", ["-NoProfile", "-Command",
-            "if (!(Test-Path 'C:\\Temp')) { New-Item -ItemType Directory -Path 'C:\\Temp' | Out-Null }; " +
-            "Add-Content -Path '" + LOG_FILE + "' -Value '=== installer started ===';"
-        ]);
-    } catch(e) {}
+    log("installer started");
+}
+
+function psLiteral(value) {
+    if (!value) {
+        return "''";
+    }
+    return "'" + String(value).replace(/'/g, "''") + "'";
+}
+
+function encodeUtf16LeBase64(text) {
+    var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var bytes = [];
+    for (var i = 0; i < text.length; ++i) {
+        var code = text.charCodeAt(i);
+        bytes.push(code & 0xff);
+        bytes.push((code >> 8) & 0xff);
+    }
+
+    var out = "";
+    for (var j = 0; j < bytes.length; j += 3) {
+        var b0 = bytes[j];
+        var hasB1 = (j + 1) < bytes.length;
+        var hasB2 = (j + 2) < bytes.length;
+        var b1 = hasB1 ? bytes[j + 1] : 0;
+        var b2 = hasB2 ? bytes[j + 2] : 0;
+
+        var triple = (b0 << 16) | (b1 << 8) | b2;
+        out += alphabet.charAt((triple >> 18) & 0x3f);
+        out += alphabet.charAt((triple >> 12) & 0x3f);
+        out += hasB1 ? alphabet.charAt((triple >> 6) & 0x3f) : "=";
+        out += hasB2 ? alphabet.charAt(triple & 0x3f) : "=";
+    }
+    return out;
+}
+
+function isSafeDirPath(targetDir) {
+    if (!targetDir) {
+        return false;
+    }
+    var str = String(targetDir).trim();
+    if (str.length === 0) {
+        return false;
+    }
+    if (/[\r\n\x00]/.test(str)) {
+        return false;
+    }
+    return true;
+}
+
+function runElevatedPowerShell(scriptText) {
+    var encoded = encodeUtf16LeBase64(scriptText);
+    var launchCmd =
+        "Start-Process -FilePath 'powershell.exe' -ArgumentList " +
+        "@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','" + encoded + "') " +
+        "-Verb RunAs -Wait -WindowStyle Hidden";
+    installer.execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", launchCmd]);
 }
 
 // 对指定目录执行重命名（仅在确认是旧安装目录时才操作）
 // 返回实际被重命名的目录路径（空字符串表示未操作）
 function renameIfOverwrite(targetDir) {
-    if (!targetDir) return "";
+    if (!isSafeDirPath(targetDir)) return "";
 
     var markerExe = targetDir + "/DataSafebox.exe";
     var hasMarker = installer.fileExists(markerExe);
-    log("renameIfOverwrite targetDir=" + targetDir + " markerExists=" + hasMarker);
+    log("renameIfOverwrite markerExists=" + hasMarker);
     if (!hasMarker) return "";
 
-    var filenames = ["components.xml", "maintenancetool.exe", "maintenancetool.dat", "maintenancetool.ini"];
-    var cmdChain = "";
-    for (var i = 0; i < filenames.length; ++i) {
-        var fullPath = targetDir + "/" + filenames[i];
-        var exists = installer.fileExists(fullPath);
-        log("  file: " + fullPath + " exists=" + exists);
-        if (exists) {
-            var src = fullPath.replace(/\//g, "\\");
-            if (cmdChain !== "") cmdChain += " & ";
-            cmdChain += "move /y \"" + src + "\" \"" + src + ".bak\"";
+    var anyExists = false;
+    for (var i = 0; i < MAINTENANCE_FILES.length; ++i) {
+        if (installer.fileExists(targetDir + "/" + MAINTENANCE_FILES[i])) {
+            anyExists = true;
+            break;
         }
     }
 
-    if (cmdChain === "") {
-        log("  nothing to rename");
+    if (!anyExists) {
+        log("nothing to rename");
         return "";
     }
 
-    log("  executing rename: " + cmdChain);
-    var psCmd = "Start-Process cmd -ArgumentList '/c " + cmdChain + "' -Verb RunAs -Wait -WindowStyle Hidden";
-    installer.execute("powershell.exe", ["-NoProfile", "-Command", psCmd]);
-    log("  rename done");
+    var winDir = String(targetDir).replace(/\//g, "\\");
+    var script =
+        "$dir = " + psLiteral(winDir) + "; " +
+        "$files = @('components.xml','maintenancetool.exe','maintenancetool.dat','maintenancetool.ini'); " +
+        "foreach ($name in $files) { " +
+        "  $src = Join-Path -Path $dir -ChildPath $name; " +
+        "  if (Test-Path -LiteralPath $src -PathType Leaf) { " +
+        "    $dst = $src + '.bak'; " +
+        "    Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction SilentlyContinue; " +
+        "  } " +
+        "}";
+    runElevatedPowerShell(script);
+    log("rename done");
     return targetDir;
 }
 
 // 还原指定目录下被重命名为 .bak 的安装文件
 function restoreRenamedFiles(targetDir) {
-    if (!targetDir) return;
+    if (!isSafeDirPath(targetDir)) return;
 
-    var filenames = ["components.xml", "maintenancetool.exe", "maintenancetool.dat", "maintenancetool.ini"];
-    var cmdChain = "";
-    for (var i = 0; i < filenames.length; ++i) {
-        var bakPath = targetDir + "/" + filenames[i] + ".bak";
-        if (installer.fileExists(bakPath)) {
-            var src = bakPath.replace(/\//g, "\\");
-            var dst = src.replace(".bak", "");
-            if (cmdChain !== "") cmdChain += " & ";
-            cmdChain += "move /y \"" + src + "\" \"" + dst + "\"";
+    var anyBak = false;
+    for (var i = 0; i < MAINTENANCE_FILES.length; ++i) {
+        if (installer.fileExists(targetDir + "/" + MAINTENANCE_FILES[i] + ".bak")) {
+            anyBak = true;
+            break;
         }
     }
 
-    if (cmdChain === "") return;
+    if (!anyBak) return;
 
-    log("restoreRenamedFiles: " + targetDir + " cmd=" + cmdChain);
-    var psCmd = "Start-Process cmd -ArgumentList '/c " + cmdChain + "' -Verb RunAs -Wait -WindowStyle Hidden";
-    installer.execute("powershell.exe", ["-NoProfile", "-Command", psCmd]);
+    var winDir = String(targetDir).replace(/\//g, "\\");
+    var script =
+        "$dir = " + psLiteral(winDir) + "; " +
+        "$files = @('components.xml','maintenancetool.exe','maintenancetool.dat','maintenancetool.ini'); " +
+        "foreach ($name in $files) { " +
+        "  $dst = Join-Path -Path $dir -ChildPath $name; " +
+        "  $src = $dst + '.bak'; " +
+        "  if (Test-Path -LiteralPath $src -PathType Leaf) { " +
+        "    Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction SilentlyContinue; " +
+        "  } " +
+        "}";
+    runElevatedPowerShell(script);
     log("restoreRenamedFiles done");
 }
 
-// 扫描注册表卸载项，查找本产品已安装的目录（不限安装路径）。
-// 通过“安装目录下存在 DataSafebox.exe”来识别，纯 ASCII，避免命令行中文编码问题。
-// 返回正斜杠规范化、去掉末尾斜杠的安装目录；未安装返回空字符串。
+// 仅扫描系统级 HKLM 卸载表查找本产品已安装目录，避免低权限 HKCU 卸载项伪造劫持升级路径。
+// 同时要求 DisplayName 精确匹配，且目录下存在 DataSafebox.exe 与 maintenancetool.exe。
 function detectExistingInstallDir() {
     try {
         var ps =
+            "$displayName = " + psLiteral(APP_DISPLAY_NAME) + "; " +
             "$regPaths = @(" +
             "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'," +
-            "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'," +
-            "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'); " +
+            "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'); " +
             "foreach ($path in $regPaths) { " +
-            "  if (Test-Path $path) { " +
-            "    Get-ChildItem $path | ForEach-Object { " +
+            "  if (Test-Path -LiteralPath $path) { " +
+            "    Get-ChildItem -LiteralPath $path -ErrorAction SilentlyContinue | ForEach-Object { " +
             "      try { " +
-            "        $p = Get-ItemProperty $_.PSPath; " +
-            "        $loc = $p.InstallLocation; " +
-            "        if ($loc -and (Test-Path (Join-Path $loc 'DataSafebox.exe'))) { Write-Output $loc.Trim(); } " +
+            "        $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop; " +
+            "        $dn = if ($p.DisplayName) { $p.DisplayName.Trim() } else { '' }; " +
+            "        $loc = if ($p.InstallLocation) { $p.InstallLocation.Trim() } else { '' }; " +
+            "        if ($dn -eq $displayName -and $loc) { " +
+            "          $exe = Join-Path -Path $loc -ChildPath 'DataSafebox.exe'; " +
+            "          $mt  = Join-Path -Path $loc -ChildPath 'maintenancetool.exe'; " +
+            "          if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath $mt -PathType Leaf)) { " +
+            "            Write-Output $loc; " +
+            "          } " +
+            "        } " +
             "      } catch {} " +
             "    } " +
             "  } " +
             "}";
-        var result = installer.execute("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps]);
+        var encoded = encodeUtf16LeBase64(ps);
+        var result = installer.execute(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded]
+        );
         if (result && result.length > 0 && result[0]) {
             var out = ("" + result[0]).replace(/\r/g, "").trim();
             if (out !== "") {
                 var first = out.split("\n")[0].trim();
-                if (first !== "") {
+                if (isSafeDirPath(first)) {
                     var normalized = first.replace(/\\/g, "/").replace(/\/+$/, "");
-                    log("detectExistingInstallDir found: " + normalized);
+                    log("detectExistingInstallDir found existing installation");
                     return normalized;
                 }
             }

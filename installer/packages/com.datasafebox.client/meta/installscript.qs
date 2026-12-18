@@ -137,47 +137,66 @@ Component.prototype.createOperations = function() {
         "-Command", iconCacheRefreshScript
     );
 
-    // The bundled data dir carries whichever arch's redistributable matches this
-    // build (vc_redist.x64.exe or vc_redist.arm64.exe) — this script doesn't know
-    // at packaging time which one, so it just runs whichever one is present.
+    // The bundled data dir may carry whichever arch's redistributable matches this
+    // build (vc_redist.x64.exe or vc_redist.arm64.exe). Restrict lookup to those two
+    // exact filenames (no wildcard discovery) and require a valid Microsoft Authenticode
+    // signature before running with installer privileges.
     var vcRedistDir = toWindowsPath(targetDir);
     var vcRedistScript =
         "$dir = " + psLiteral(vcRedistDir) + "; " +
-        "$exe = Get-ChildItem -Path $dir -Filter 'vc_redist.*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName; " +
-        "if ($exe -and (Test-Path $exe)) { " +
+        "$candidates = @('vc_redist.x64.exe', 'vc_redist.arm64.exe'); " +
+        "$exe = $null; " +
+        "foreach ($name in $candidates) { " +
+        "  $candidate = Join-Path -Path $dir -ChildPath $name; " +
+        "  if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate; break } " +
+        "}; " +
+        "if ($exe) { " +
         "  try { " +
+        "    $item = Get-Item -LiteralPath $exe -Force -ErrorAction Stop; " +
+        "    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { " +
+        "      Write-Host '[VCRedist] WARN refusing symlink/reparse point'; exit 0 " +
+        "    }; " +
+        "    $sig = Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction Stop; " +
+        "    $subj = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }; " +
+        "    if ($sig.Status -ne 'Valid' -or $subj -notmatch 'CN=Microsoft Corporation') { " +
+        "      Write-Host ('[VCRedist] WARN invalid Authenticode signature status=' + $sig.Status); exit 0 " +
+        "    }; " +
         "    $p = Start-Process -FilePath $exe -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru -ErrorAction Stop; " +
         "    $code = $p.ExitCode; " +
         "    if ($code -eq 0 -or $code -eq 1638 -or $code -eq 3010) { Write-Host ('[VCRedist] OK exit=' + $code) } " +
         "    else { Write-Host ('[VCRedist] WARN exit=' + $code) } " +
         "  } catch { Write-Host ('[VCRedist] Error: ' + $_.ToString()) } " +
-        "} else { Write-Host '[VCRedist] no vc_redist.*.exe found, skipping' } ; exit 0";
+        "} else { Write-Host '[VCRedist] no vc_redist found, skipping' } ; exit 0";
 
     component.addOperation(
         "Execute",
         "powershell.exe",
         "-NoProfile",
+        "-NonInteractive",
         "-ExecutionPolicy", "Bypass",
         "-Command", vcRedistScript
     );
 
     var protocolRegScript =
         "$targetDir = " + psLiteral(toWindowsPath(targetDir)) + "; " +
-        "$exePath = Join-Path $targetDir 'DataSafebox.exe'; " +
+        "$exePath = Join-Path -Path $targetDir -ChildPath 'DataSafebox.exe'; " +
         "try { " +
-        "  New-PSDrive -Name HKCR -PSProvider Registry -Root HKEY_CLASSES_ROOT -ErrorAction SilentlyContinue | Out-Null; " +
-        "  if (-not (Test-Path 'HKCR:\\dianshu')) { New-Item -Path 'HKCR:\\dianshu' -Force | Out-Null }; " +
-        "  Set-ItemProperty -Path 'HKCR:\\dianshu' -Name '(default)' -Value 'URL:Dianshu Protocol'; " +
-        "  Set-ItemProperty -Path 'HKCR:\\dianshu' -Name 'URL Protocol' -Value ''; " +
-        "  if (-not (Test-Path 'HKCR:\\dianshu\\shell\\open\\command')) { New-Item -Path 'HKCR:\\dianshu\\shell\\open\\command' -Force | Out-Null }; " +
-        "  $command = '\"' + $exePath + '\" \"%1\"'; " +
-        "  Set-ItemProperty -Path 'HKCR:\\dianshu\\shell\\open\\command' -Name '(default)' -Value $command; " +
+        "  if (Test-Path -LiteralPath $exePath -PathType Leaf) { " +
+        "    New-PSDrive -Name HKCR -PSProvider Registry -Root HKEY_CLASSES_ROOT -ErrorAction SilentlyContinue | Out-Null; " +
+        "    if (-not (Test-Path -LiteralPath 'HKCR:\\dianshu')) { New-Item -Path 'HKCR:\\dianshu' -Force | Out-Null }; " +
+        "    Set-ItemProperty -LiteralPath 'HKCR:\\dianshu' -Name '(default)' -Value 'URL:Dianshu Protocol'; " +
+        "    Set-ItemProperty -LiteralPath 'HKCR:\\dianshu' -Name 'URL Protocol' -Value ''; " +
+        "    if (-not (Test-Path -LiteralPath 'HKCR:\\dianshu\\shell\\open\\command')) { New-Item -Path 'HKCR:\\dianshu\\shell\\open\\command' -Force | Out-Null }; " +
+        "    $command = '\"' + $exePath + '\" \"%1\"'; " +
+        "    Set-ItemProperty -LiteralPath 'HKCR:\\dianshu\\shell\\open\\command' -Name '(default)' -Value $command; " +
+        "  } " +
         "} catch {} ; exit 0";
 
     component.addOperation(
         "Execute",
         "powershell.exe",
         "-NoProfile",
+        "-NonInteractive",
         "-ExecutionPolicy", "Bypass",
         "-Command", protocolRegScript
     );
