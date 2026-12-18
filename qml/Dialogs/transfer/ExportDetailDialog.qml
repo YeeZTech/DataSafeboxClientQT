@@ -44,6 +44,13 @@ BaseDialog {
     signal rejectClicked
     signal cancelClicked
 
+    // Hidden TextEdit used as clipboard helper for copying fileHash
+    TextEdit {
+        id: clipboardHelper
+        visible: false
+        readOnly: false
+    }
+
     readonly property var statusStyle: Theme.Colors.getStatusColor(status)
 
     function formatApplyTimeToMinute(raw) {
@@ -253,6 +260,28 @@ BaseDialog {
             }
             Column {
                 width: parent.width
+                spacing: 4
+                visible: root.instanceName && root.instanceName.length > 0
+
+                SelectableText {
+                    text: qsTr("Security Domain Instance Name")
+                    font.pixelSize: Theme.Typography.body
+                    color: Theme.Colors.textCaption
+                    font.letterSpacing: -0.15
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.instanceName || "-"
+                    font.pixelSize: Theme.Typography.h3
+                    color: "#000000"
+                    font.letterSpacing: -0.31
+                    elide: Text.ElideMiddle
+                    wrapMode: Text.NoWrap
+                }
+            }
+            Column {
+                width: parent.width
                 spacing: 8
 
                 SelectableText {
@@ -313,6 +342,80 @@ BaseDialog {
                                 }
                             }
                         }
+                    }
+                }
+            }
+            // Display the full cryptographic fileHash being signed upon approval so the domain
+            // creator can verify the exact file digest rather than blind-signing a fileName.
+            Column {
+                width: parent.width
+                spacing: 6
+                visible: root.fileHash && root.fileHash.length > 0
+
+                Item {
+                    width: parent.width
+                    height: hashLabel.implicitHeight
+
+                    SelectableText {
+                        id: hashLabel
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Hash Value")
+                        font.pixelSize: Theme.Typography.body
+                        color: Theme.Colors.textCaption
+                        font.letterSpacing: -0.15
+                    }
+
+                    Text {
+                        id: copyHashText
+                        property bool copied: false
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: copied ? qsTr("Copied") : qsTr("Copy")
+                        font.pixelSize: Theme.Typography.small
+                        font.weight: Font.Medium
+                        color: copied ? "#2e7d32" : Theme.Colors.primary
+
+                        Timer {
+                            id: copyHashResetTimer
+                            interval: 1500
+                            onTriggered: copyHashText.copied = false
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.fileHash) {
+                                    clipboardHelper.text = root.fileHash;
+                                    clipboardHelper.selectAll();
+                                    clipboardHelper.copy();
+                                    copyHashText.copied = true;
+                                    copyHashResetTimer.restart();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: exportFileHashText.implicitHeight + 16
+                    radius: 6
+                    color: "#F5F7FA"
+                    border.width: 1
+                    border.color: "#E3E8EF"
+
+                    SelectableText {
+                        id: exportFileHashText
+                        x: 10
+                        y: 8
+                        width: parent.width - 20
+                        text: root.fileHash || "-"
+                        font.pixelSize: Theme.Typography.caption
+                        font.family: "monospace"
+                        color: "#000000"
+                        wrapMode: TextEdit.WrapAnywhere
                     }
                 }
             }
