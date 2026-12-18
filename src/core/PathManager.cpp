@@ -1,4 +1,4 @@
-﻿#include "PathManager.h"
+#include "PathManager.h"
 
 #include "AppConfig.h"
 #include <QCoreApplication>
@@ -9,7 +9,137 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QUrl>
+
+namespace
+{
+const QString kManagedCacheSubdir = QStringLiteral("DataSafeboxCache");
+const QString kCacheSentinelFile = QStringLiteral(".datasafebox_cache_dir");
+
+QString normalizeForCompare(const QString &path)
+{
+    QString cleaned = QDir::cleanPath(path.trimmed());
+    while (cleaned.size() > 1 && cleaned.endsWith(QLatin1Char('/')))
+    {
+#ifdef Q_OS_WIN
+        if (cleaned.size() == 3 && cleaned.at(1) == QLatin1Char(':'))
+        {
+            break;
+        }
+#endif
+        cleaned.chop(1);
+    }
+    return cleaned;
+}
+
+bool pathsEqual(const QString &a, const QString &b)
+{
+    const QString na = normalizeForCompare(a);
+    const QString nb = normalizeForCompare(b);
+    if (na.isEmpty() || nb.isEmpty())
+    {
+        return false;
+    }
+#ifdef Q_OS_WIN
+    return na.compare(nb, Qt::CaseInsensitive) == 0;
+#else
+    return na == nb;
+#endif
+}
+
+bool pathIsEqualOrChild(const QString &candidate, const QString &root)
+{
+    const QString nc = normalizeForCompare(candidate);
+    const QString nr = normalizeForCompare(root);
+    if (nc.isEmpty() || nr.isEmpty())
+    {
+        return false;
+    }
+    if (pathsEqual(nc, nr))
+    {
+        return true;
+    }
+    const QString prefix = nr.endsWith(QLatin1Char('/')) ? nr : (nr + QLatin1Char('/'));
+#ifdef Q_OS_WIN
+    return nc.startsWith(prefix, Qt::CaseInsensitive);
+#else
+    return nc.startsWith(prefix);
+#endif
+}
+
+bool isSystemProtectedPath(const QString &dirPath)
+{
+    const QString cleaned = normalizeForCompare(dirPath);
+    if (cleaned.isEmpty())
+    {
+        return true;
+    }
+#ifdef Q_OS_WIN
+    static const QStringList kProtectedPrefixes = {QStringLiteral("C:/Windows"), QStringLiteral("C:/Program Files"),
+                                                   QStringLiteral("C:/Program Files (x86)"),
+                                                   QStringLiteral("C:/ProgramData")};
+    for (const QString &prefix : kProtectedPrefixes)
+    {
+        if (pathIsEqualOrChild(cleaned, prefix))
+        {
+            return true;
+        }
+    }
+#else
+    static const QStringList kProtectedPrefixes = {
+        QStringLiteral("/bin"),         QStringLiteral("/sbin"),   QStringLiteral("/usr"),
+        QStringLiteral("/etc"),         QStringLiteral("/lib"),    QStringLiteral("/lib64"),
+        QStringLiteral("/opt"),         QStringLiteral("/proc"),   QStringLiteral("/sys"),
+        QStringLiteral("/dev"),         QStringLiteral("/run"),    QStringLiteral("/boot"),
+        QStringLiteral("/root"),        QStringLiteral("/System"), QStringLiteral("/Library"),
+        QStringLiteral("/Applications")};
+    for (const QString &prefix : kProtectedPrefixes)
+    {
+        if (pathIsEqualOrChild(cleaned, prefix))
+        {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+bool removeDirectoryTreeSafely(const QString &dirPath)
+{
+    const QFileInfo dirInfo(dirPath);
+    if (dirInfo.isSymLink())
+    {
+        return QFile::remove(dirPath);
+    }
+    QDir dir(dirPath);
+    if (!dir.exists())
+    {
+        return true;
+    }
+
+    bool ok = true;
+    const QFileInfoList entries =
+        dir.entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden | QDir::System);
+    for (const QFileInfo &entry : entries)
+    {
+        const QString entryPath = entry.absoluteFilePath();
+        if (entry.isSymLink())
+        {
+            ok = QFile::remove(entryPath) && ok;
+        }
+        else if (entry.isDir())
+        {
+            ok = removeDirectoryTreeSafely(entryPath) && ok;
+        }
+        else
+        {
+            ok = QFile::remove(entryPath) && ok;
+        }
+    }
+    return QDir().rmdir(dirPath) && ok;
+}
+} // namespace
 
 PathManager::PathManager(QObject *parent) : QObject(parent), m_cacheSizeBytes(0)
 {
@@ -26,11 +156,14 @@ PathManager::PathManager(QObject *parent) : QObject(parent), m_cacheSizeBytes(0)
 
     ensureDir(m_dataDir);
     ensureDir(m_defaultCacheDir);
+    writeCacheSentinel(m_defaultCacheDir);
 
     // Use settings file in rootDir to avoid creating files in AppData\Roaming
     QSettings settings(QDir(m_rootDir).filePath("settings.ini"), QSettings::IniFormat);
     const QString configuredCacheDir = settings.value("paths/cacheDir").toString().trimmed();
-    if (!configuredCacheDir.isEmpty() && ensureDir(configuredCacheDir))
+    const QFileInfo configuredInfo(configuredCacheDir);
+    if (!configuredCacheDir.isEmpty() && !configuredInfo.isSymLink() && !isForbiddenCacheTarget(configuredCacheDir) &&
+        ensureDir(configuredCacheDir))
     {
         m_cacheDir = QDir::cleanPath(configuredCacheDir);
     }
@@ -128,14 +261,41 @@ bool PathManager::setTempDir(const QString &dirPath)
         return false;
     }
 
-    if (!ensureDir(trimmed))
+    const QFileInfo baseInfo(trimmed);
+    if (baseInfo.isSymLink())
     {
         return false;
     }
 
-    const QString normalized = QDir::cleanPath(trimmed);
+    const QString cleanedBase = QDir::cleanPath(trimmed);
+    if (isSystemProtectedPath(cleanedBase) || pathIsEqualOrChild(cleanedBase, QCoreApplication::applicationDirPath()) ||
+        pathIsEqualOrChild(cleanedBase, m_dataDir))
+    {
+        return false;
+    }
 
-    if (normalized == m_cacheDir)
+    // Always place custom cache data inside a dedicated managed subfolder so clearing
+    // cache can never wipe arbitrary user files in a broad directory (e.g. Desktop/Documents).
+    QString managedPath = cleanedBase;
+    if (!pathsEqual(cleanedBase, m_defaultCacheDir) &&
+        QFileInfo(cleanedBase).fileName().compare(kManagedCacheSubdir, Qt::CaseInsensitive) != 0)
+    {
+        managedPath = QDir::cleanPath(QDir(cleanedBase).filePath(kManagedCacheSubdir));
+    }
+
+    if (isForbiddenCacheTarget(managedPath) || QFileInfo(managedPath).isSymLink())
+    {
+        return false;
+    }
+
+    if (!ensureDir(managedPath) || !writeCacheSentinel(managedPath))
+    {
+        return false;
+    }
+
+    const QString normalized = QDir::cleanPath(managedPath);
+
+    if (pathsEqual(normalized, m_cacheDir))
     {
         return true;
     }
@@ -206,9 +366,14 @@ qint64 PathManager::refreshCacheSize()
 
 qint64 PathManager::clearCache()
 {
+    if (!isSafeToClearCacheDir(m_cacheDir))
+    {
+        return 0;
+    }
+
     const qint64 before = refreshCacheSize();
 
-    clearDirContents(m_cacheDir);
+    clearDirContents(m_cacheDir, true);
 
     const qint64 after = refreshCacheSize();
     const qint64 cleaned = before > after ? (before - after) : 0;
@@ -225,6 +390,79 @@ bool PathManager::ensureDir(const QString &path)
     return dir.mkpath(".");
 }
 
+bool PathManager::writeCacheSentinel(const QString &dirPath)
+{
+    const QString sentinelPath = QDir(dirPath).filePath(kCacheSentinelFile);
+    const QFileInfo info(sentinelPath);
+    if (info.isSymLink())
+    {
+        return false;
+    }
+    if (info.exists() && info.isFile())
+    {
+        return true;
+    }
+    QFile file(sentinelPath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        return false;
+    }
+    file.write("datasafebox-managed-cache\n");
+    file.close();
+    return true;
+}
+
+bool PathManager::hasCacheSentinel(const QString &dirPath)
+{
+    const QFileInfo info(QDir(dirPath).filePath(kCacheSentinelFile));
+    return !info.isSymLink() && info.exists() && info.isFile();
+}
+
+bool PathManager::isForbiddenCacheTarget(const QString &dirPath) const
+{
+    const QString cleaned = normalizeForCompare(dirPath);
+    if (cleaned.isEmpty() || QDir(cleaned).isRoot() || isSystemProtectedPath(cleaned))
+    {
+        return true;
+    }
+
+    const QStringList forbiddenExact = {QStandardPaths::writableLocation(QStandardPaths::HomeLocation),
+                                        QStandardPaths::writableLocation(QStandardPaths::DesktopLocation),
+                                        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                        m_rootDir,
+                                        m_dataDir,
+                                        QCoreApplication::applicationDirPath()};
+    for (const QString &forbidden : forbiddenExact)
+    {
+        if (!forbidden.isEmpty() && pathsEqual(cleaned, forbidden))
+        {
+            return true;
+        }
+    }
+
+    if (pathIsEqualOrChild(cleaned, m_dataDir) || pathIsEqualOrChild(cleaned, QCoreApplication::applicationDirPath()))
+    {
+        return true;
+    }
+
+    return false;
+}
+
+bool PathManager::isSafeToClearCacheDir(const QString &dirPath) const
+{
+    const QFileInfo info(dirPath);
+    if (info.isSymLink() || !info.exists() || !info.isDir())
+    {
+        return false;
+    }
+    if (isForbiddenCacheTarget(dirPath))
+    {
+        return false;
+    }
+    return pathsEqual(dirPath, m_defaultCacheDir) || hasCacheSentinel(dirPath);
+}
+
 qint64 PathManager::calculateDirSize(const QString &path)
 {
     QDir dir(path);
@@ -238,13 +476,22 @@ qint64 PathManager::calculateDirSize(const QString &path)
     while (it.hasNext())
     {
         it.next();
+        if (it.fileName() == kCacheSentinelFile)
+        {
+            continue;
+        }
         size += it.fileInfo().size();
     }
     return size;
 }
 
-bool PathManager::clearDirContents(const QString &path)
+bool PathManager::clearDirContents(const QString &path, bool preserveSentinel)
 {
+    const QFileInfo dirInfo(path);
+    if (dirInfo.isSymLink())
+    {
+        return false;
+    }
     QDir dir(path);
     if (!dir.exists())
     {
@@ -252,17 +499,26 @@ bool PathManager::clearDirContents(const QString &path)
     }
 
     bool ok = true;
-    const QFileInfoList entries = dir.entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries);
+    const QFileInfoList entries =
+        dir.entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden | QDir::System);
     for (const QFileInfo &entry : entries)
     {
-        if (entry.isDir())
+        if (preserveSentinel && entry.fileName() == kCacheSentinelFile)
         {
-            QDir child(entry.absoluteFilePath());
-            ok = child.removeRecursively() && ok;
+            continue;
+        }
+        const QString entryPath = entry.absoluteFilePath();
+        if (entry.isSymLink())
+        {
+            ok = QFile::remove(entryPath) && ok;
+        }
+        else if (entry.isDir())
+        {
+            ok = removeDirectoryTreeSafely(entryPath) && ok;
         }
         else
         {
-            ok = QFile::remove(entry.absoluteFilePath()) && ok;
+            ok = QFile::remove(entryPath) && ok;
         }
     }
     return ok;

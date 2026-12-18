@@ -1,4 +1,4 @@
-﻿#ifndef PATHMANAGER_H
+#ifndef PATHMANAGER_H
 #define PATHMANAGER_H
 
 #include <QObject>
@@ -49,8 +49,12 @@ class PathManager : public QObject
     qint64 m_cacheSizeBytes;
 
     static bool ensureDir(const QString &path);
+    static bool writeCacheSentinel(const QString &dirPath);
+    static bool hasCacheSentinel(const QString &dirPath);
+    bool isForbiddenCacheTarget(const QString &dirPath) const;
+    bool isSafeToClearCacheDir(const QString &dirPath) const;
     static qint64 calculateDirSize(const QString &path);
-    static bool clearDirContents(const QString &path);
+    static bool clearDirContents(const QString &path, bool preserveSentinel);
 };
 
 #endif // PATHMANAGER_H

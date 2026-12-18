@@ -232,8 +232,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             if (PathManager && PathManager.clearCache) {
-                                var cleaned = PathManager.clearCache();
-                                root.statusText = qsTr("Cache cleared:") + Theme.Utils.formatSize(cleaned);
+                                clearCacheConfirmDialog.open();
                             }
                         }
                     }
@@ -278,6 +277,47 @@ Item {
             if (selectedPath && PathManager && PathManager.setTempDir) {
                 var ok = PathManager.setTempDir(selectedPath);
                 root.statusText = ok ? qsTr("Cache directory updated, new tasks will use it immediately") : qsTr("Failed to set path, please check directory permissions");
+            }
+        }
+    }
+
+    BaseDialog {
+        id: clearCacheConfirmDialog
+        dialogWidth: 420
+        title: qsTr("Clear Cache")
+
+        Column {
+            width: parent.width
+            spacing: 16
+
+            Text {
+                width: parent.width
+                text: qsTr("Clear all cached files in the following directory?") + "\n" + (PathManager && PathManager.cacheDir ? PathManager.cacheDir : "")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textLabel
+                wrapMode: Text.WrapAnywhere
+            }
+
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+
+                SecondaryButton {
+                    text: qsTr("Cancel")
+                    accent: true
+                    onClicked: clearCacheConfirmDialog.close()
+                }
+
+                DangerButton {
+                    text: qsTr("Clear Cache")
+                    onClicked: {
+                        clearCacheConfirmDialog.close();
+                        if (PathManager && PathManager.clearCache) {
+                            var cleaned = PathManager.clearCache();
+                            root.statusText = qsTr("Cache cleared:") + Theme.Utils.formatSize(cleaned);
+                        }
+                    }
+                }
             }
         }
     }
