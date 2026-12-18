@@ -5,9 +5,11 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QMutex>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
 #include <QSettings>
+#include <QStringList>
 #include <QSysInfo>
 #include <QThread>
 #include <QTimeZone>
@@ -219,6 +221,75 @@ void emitLog(const QString &level, const QString &message)
         sentry_log_info("%s", utf8.constData());
     }
 }
+
+bool isSensitiveKeyName(const QString &key)
+{
+    const QString lower = key.trimmed().toLower();
+    if (lower.isEmpty())
+    {
+        return false;
+    }
+
+    // Preserve purely non-secret diagnostic counters/flags/hashes (e.g. accessTokenLength,
+    // bridgePriKeyEmpty, pubKeyHash).
+    static const QStringList kNonSecretSuffixes = {
+        QStringLiteral("length"), QStringLiteral("_len"),    QStringLiteral("empty"), QStringLiteral("count"),
+        QStringLiteral("hash"),   QStringLiteral("present"), QStringLiteral("exists")};
+    for (const QString &suffix : kNonSecretSuffixes)
+    {
+        if (lower.endsWith(suffix))
+        {
+            return false;
+        }
+    }
+
+    static const QStringList kSensitiveFragments = {
+        QStringLiteral("token"),         QStringLiteral("jwt"),         QStringLiteral("password"),
+        QStringLiteral("passwd"),        QStringLiteral("secret"),      QStringLiteral("prikey"),
+        QStringLiteral("pri_key"),       QStringLiteral("privatekey"),  QStringLiteral("private_key"),
+        QStringLiteral("plaintext"),     QStringLiteral("approvesign"), QStringLiteral("approve_sign"),
+        QStringLiteral("authorization"), QStringLiteral("cookie"),      QStringLiteral("credential"),
+        QStringLiteral("passphrase"),    QStringLiteral("skey"),        QStringLiteral("session_id"),
+        QStringLiteral("sessionid")};
+    for (const QString &fragment : kSensitiveFragments)
+    {
+        if (lower.contains(fragment))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+QVariant redactVariant(const QVariant &value);
+
+QVariantList redactVariantList(const QVariantList &list)
+{
+    QVariantList result;
+    result.reserve(list.size());
+    for (const QVariant &item : list)
+    {
+        result.append(redactVariant(item));
+    }
+    return result;
+}
+
+QVariant redactVariant(const QVariant &value)
+{
+    if (value.typeId() == QMetaType::QVariantMap)
+    {
+        return SentryBridge::redactMap(value.toMap());
+    }
+    if (value.typeId() == QMetaType::QVariantList)
+    {
+        return redactVariantList(value.toList());
+    }
+    if (value.typeId() == QMetaType::QString)
+    {
+        return SentryBridge::redactText(value.toString());
+    }
+    return value;
+}
 } // namespace
 
 SentryBridge::SentryBridge(QObject *parent) : QObject(parent)
@@ -240,18 +311,113 @@ void SentryBridge::recordMessage(const QString &message, int level)
     addBreadcrumb(QStringLiteral("qml"), QString::fromUtf8(levelName), message);
 }
 
+QString SentryBridge::redactText(const QString &input)
+{
+    if (input.isEmpty())
+    {
+        return input;
+    }
+
+    static const QString kRedacted = QStringLiteral("<redacted>");
+    QString out = input;
+
+    // 1. JWT compact tokens (header.payload.signature)
+    static const QRegularExpression kJwtRe(
+        QStringLiteral("\\beyJ[A-Za-z0-9_-]{6,}\\.eyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])"));
+    out.replace(kJwtRe, kRedacted);
+
+    // 2. OpenBao / Vault token prefixes (hvs., hvb., hvr., s.)
+    static const QRegularExpression kVaultTokenRe(
+        QStringLiteral("\\b(?:hvs|hvb|hvr|s)\\.[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])"));
+    out.replace(kVaultTokenRe, kRedacted);
+
+    // 3. Authorization headers / Bearer tokens
+    static const QRegularExpression kBearerRe(
+        QStringLiteral("((?:authorization\\s*[:=]\\s*\"?(?:bearer|basic)\\s+|\\bbearer\\s+))[^\\s\"',;\\}]+"),
+        QRegularExpression::CaseInsensitiveOption);
+    out.replace(kBearerRe, QStringLiteral("\\1<redacted>"));
+
+    // 4. Sensitive URL query parameters (e.g. ?access_token=...&code=...)
+    static const QRegularExpression kQueryParamRe(
+        QStringLiteral("([?&](?:access_token|refresh_token|id_token|token|client_secret|code|jwt|password|secret)=)"
+                       "[^&#\\s\"'<>]+"),
+        QRegularExpression::CaseInsensitiveOption);
+    out.replace(kQueryParamRe, QStringLiteral("\\1<redacted>"));
+
+    // 5. JSON string properties whose key looks sensitive
+    static const QRegularExpression kJsonKeyValRe(QStringLiteral("\"([^\"]+)\"(\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\""),
+                                                  QRegularExpression::CaseInsensitiveOption);
+    {
+        QString rewritten;
+        qsizetype lastPos = 0;
+        QRegularExpressionMatchIterator it = kJsonKeyValRe.globalMatch(out);
+        while (it.hasNext())
+        {
+            const QRegularExpressionMatch m = it.next();
+            if (!isSensitiveKeyName(m.captured(1)))
+            {
+                continue;
+            }
+            rewritten += out.mid(lastPos, m.capturedStart() - lastPos);
+            rewritten +=
+                QLatin1Char('"') + m.captured(1) + QLatin1Char('"') + m.captured(2) + QStringLiteral("\"<redacted>\"");
+            lastPos = m.capturedEnd();
+        }
+        if (lastPos > 0)
+        {
+            rewritten += out.mid(lastPos);
+            out = rewritten;
+        }
+    }
+
+    // 6. Key=Value log fields for sensitive names
+    static const QRegularExpression kKvRe(
+        QStringLiteral("(\\b(?:access_?token|refresh_?token|id_?token|client_?token|token|jwt|password|passwd|"
+                       "client_?secret|domain_?pri_?key|encrypted_?domain_?pri_?key|private_?key|plaintext|"
+                       "approve_?sign|forwarded_?skey)\\s*=\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s,;\\}]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    out.replace(kKvRe, QStringLiteral("\\1<redacted>"));
+
+    return out;
+}
+
+QVariantMap SentryBridge::redactMap(const QVariantMap &input)
+{
+    if (input.isEmpty())
+    {
+        return input;
+    }
+
+    QVariantMap sanitized;
+    for (auto it = input.constBegin(); it != input.constEnd(); ++it)
+    {
+        if (isSensitiveKeyName(it.key()))
+        {
+            sanitized.insert(it.key(), QStringLiteral("<redacted>"));
+        }
+        else
+        {
+            sanitized.insert(it.key(), redactVariant(it.value()));
+        }
+    }
+    return sanitized;
+}
+
 void SentryBridge::addBreadcrumb(const QString &category, const QString &level, const QString &message,
                                  const QVariantMap &data)
 {
-    sentry_value_t crumb = sentry_value_new_breadcrumb("default", message.toUtf8().constData());
+    const QString safeMessage = redactText(message);
+    const QVariantMap safeData = redactMap(data);
+
+    sentry_value_t crumb = sentry_value_new_breadcrumb("default", safeMessage.toUtf8().constData());
     sentry_value_set_by_key(crumb, "category", sentry_value_new_string(category.toUtf8().constData()));
     sentry_value_set_by_key(crumb, "level", sentry_value_new_string(level.toUtf8().constData()));
-    if (!data.isEmpty())
+    if (!safeData.isEmpty())
     {
-        sentry_value_set_by_key(crumb, "data", qVariantMapToSentryObject(data));
+        sentry_value_set_by_key(crumb, "data", qVariantMapToSentryObject(safeData));
     }
     sentry_add_breadcrumb(crumb);
-    emitLog(level, QStringLiteral("[%1] %2").arg(category, message));
+    emitLog(level, QStringLiteral("[%1] %2").arg(category, safeMessage));
 }
 
 void SentryBridge::captureCritical(const QString &eventKey, const QString &reasonCode, const QVariantMap &details)
@@ -269,6 +435,7 @@ void SentryBridge::captureCritical(const QString &eventKey, const QString &reaso
     }
 
     const QString message = QStringLiteral("%1: %2").arg(eventKey, reasonCode);
+    const QVariantMap safeDetails = redactMap(details);
     sentry_value_t event = sentry_value_new_event();
     sentry_value_set_by_key(event, "level", sentry_value_new_string("error"));
     sentry_value_set_by_key(event, "logger", sentry_value_new_string("app.critical"));
@@ -285,9 +452,9 @@ void SentryBridge::captureCritical(const QString &eventKey, const QString &reaso
     sentry_value_append(fingerprint, sentry_value_new_string(eventKey.toUtf8().constData()));
     sentry_value_append(fingerprint, sentry_value_new_string(reasonCode.toUtf8().constData()));
     sentry_value_set_by_key(event, "fingerprint", fingerprint);
-    if (!details.isEmpty())
+    if (!safeDetails.isEmpty())
     {
-        sentry_value_set_by_key(event, "extra", qVariantMapToSentryObject(details));
+        sentry_value_set_by_key(event, "extra", qVariantMapToSentryObject(safeDetails));
     }
 
     sentry_capture_event(event);

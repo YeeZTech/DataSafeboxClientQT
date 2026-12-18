@@ -1,4 +1,4 @@
-﻿#include "CasdoorHelper.h"
+#include "CasdoorHelper.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -8,6 +8,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
@@ -29,9 +30,26 @@ static QVariantMap parseJwtClaims(const QString &token)
     return doc.object().toVariantMap();
 }
 
+static QString stripUrlQuery(const QString &text)
+{
+    if (text.isEmpty())
+    {
+        return text;
+    }
+    static const QRegularExpression kUrlQueryRe(QStringLiteral("(https?://[^\\s?\"'<>]+)\\?[^\\s\"'<>]*"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    QString cleaned = text;
+    cleaned.replace(kUrlQueryRe, QStringLiteral("\\1?<redacted>"));
+    static const QRegularExpression kAccessTokenRe(QStringLiteral("([?&]access_token=)[^&#\\s\"'<>]+"),
+                                                   QRegularExpression::CaseInsensitiveOption);
+    cleaned.replace(kAccessTokenRe, QStringLiteral("\\1<redacted>"));
+    return cleaned;
+}
+
 static QString friendlyError(const QString &raw)
 {
-    const QString lower = raw.trimmed().toLower();
+    const QString cleaned = stripUrlQuery(raw).trimmed();
+    const QString lower = cleaned.toLower();
     if (lower.contains("connection refused"))
         return QCoreApplication::translate("CasdoorHelper",
                                            "Cannot connect to auth server, please check your network and try again");
@@ -43,9 +61,9 @@ static QString friendlyError(const QString &raw)
     if (lower.contains("ssl") || lower.contains("certificate"))
         return QCoreApplication::translate("CasdoorHelper",
                                            "SSL verification failed, please check your network environment");
-    if (raw.trimmed().isEmpty())
+    if (cleaned.isEmpty())
         return QCoreApplication::translate("CasdoorHelper", "Network error, please check your network and try again");
-    return raw.trimmed();
+    return cleaned;
 }
 
 // ---------------------------------------------------------------------------
@@ -255,9 +273,6 @@ void CasdoorHelper::onBackendLoginFinished(const QByteArray &body, const QString
 void CasdoorHelper::fetchCasdoorUserInfo(const QString &accessToken)
 {
     QUrl url(endpoint + "/api/get-account");
-    QUrlQuery query;
-    query.addQueryItem("access_token", accessToken);
-    url.setQuery(query);
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -361,7 +376,6 @@ void CasdoorHelper::searchUser(const QString &username)
     QUrl url(endpoint + "/api/get-user");
     QUrlQuery query;
     query.addQueryItem("id", m_sessionOwner + "/" + username);
-    query.addQueryItem("access_token", m_sessionToken);
     url.setQuery(query);
 
     QNetworkRequest req(url);
@@ -369,19 +383,19 @@ void CasdoorHelper::searchUser(const QString &username)
     req.setRawHeader("Authorization", ("Bearer " + m_sessionToken).toUtf8());
 
     QNetworkReply *reply = m_network->get(req);
-    const QString requestedUsername = username;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, requestedUsername]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QNetworkReply::NetworkError networkError = reply->error();
-        const QString networkErrorText = reply->errorString();
+        const QString safeErrorText = stripUrlQuery(reply->errorString());
         const QByteArray body = reply->readAll();
 
-        qInfo().noquote() << QStringLiteral("[CasdoorHelper] /api/get-user response username=\"%1\" httpStatus=%2 "
-                                            "networkError=%3 networkErrorText=\"%4\" body=")
-                                 .arg(requestedUsername, QString::number(httpStatus),
-                                      QString::number(static_cast<int>(networkError)), networkErrorText)
-                          << QString::fromUtf8(body);
+        qInfo().noquote() << QStringLiteral("[CasdoorHelper] /api/get-user response httpStatus=%1 "
+                                            "networkError=%2 networkErrorText=\"%3\" bodyLength=%4")
+                                 .arg(httpStatus)
+                                 .arg(static_cast<int>(networkError))
+                                 .arg(safeErrorText)
+                                 .arg(body.size());
 
         if (networkError != QNetworkReply::NoError)
         {
@@ -391,7 +405,7 @@ void CasdoorHelper::searchUser(const QString &username)
             }
             else
             {
-                emit userSearchFailed(friendlyError(networkErrorText));
+                emit userSearchFailed(friendlyError(safeErrorText));
             }
             return;
         }

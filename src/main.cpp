@@ -1,4 +1,4 @@
-﻿#include "AppConfig.h"
+#include "AppConfig.h"
 #include "ArrearsManager.h"
 #include "CasdoorHelper.h"
 #include "DsccBridge.h"
@@ -17,6 +17,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QIcon>
 #include <QLoggingCategory>
 #include <QMutex>
@@ -32,6 +33,11 @@
 #include <QUrlQuery>
 #include <QtQml>
 #include <QtWebView>
+#ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 // Sentry library is linked via the .pro (LIBS += -lsentry).
 // The previous `#pragma comment(lib, "sentry.lib")` was MSVC-only and is removed for cross-platform builds.
@@ -107,7 +113,52 @@ static QString logFilePath(const QString &cacheDir)
     }
     dir.mkpath("logs");
 
+#ifndef Q_OS_WIN
+    const QByteArray logsDirBytes = QFile::encodeName(dir.filePath(QStringLiteral("logs")));
+    ::chmod(logsDirBytes.constData(), 0700);
+#endif
+
     return dir.filePath("logs/datasafebox-client.log");
+}
+
+static bool openLogFileSecurely(QFile *file, const QString &logPath)
+{
+    if (!file || logPath.isEmpty())
+    {
+        return false;
+    }
+
+#ifdef Q_OS_WIN
+    const QFileInfo info(logPath);
+    if (info.isSymLink())
+    {
+        return false;
+    }
+    file->setFileName(logPath);
+    return file->open(QIODevice::Append | QIODevice::Text);
+#else
+    const QByteArray encoded = QFile::encodeName(logPath);
+    const int fd = ::open(encoded.constData(), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
+    {
+        return false;
+    }
+
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+    {
+        ::close(fd);
+        return false;
+    }
+    ::fchmod(fd, 0600);
+
+    if (!file->open(fd, QIODevice::Append | QIODevice::Text, QFileDevice::AutoCloseHandle))
+    {
+        ::close(fd);
+        return false;
+    }
+    return true;
+#endif
 }
 
 static QString logLevelToString(QtMsgType type)
@@ -169,7 +220,9 @@ static void sentryMessageHandler(QtMsgType type, const QMessageLogContext &conte
         return;
     }
 
-    if (shouldDropRepeatedPipelineWarning(type, msg))
+    const QString safeMsg = SentryBridge::redactText(msg);
+
+    if (shouldDropRepeatedPipelineWarning(type, safeMsg))
     {
         return;
     }
@@ -200,7 +253,7 @@ static void sentryMessageHandler(QtMsgType type, const QMessageLogContext &conte
         if (g_logStream && g_logFile && g_logFile->isOpen())
         {
             (*g_logStream) << QDateTime::currentDateTime().toString(Qt::ISODate) << " [" << logLevelToString(type)
-                           << "] " << (location.isEmpty() ? QString() : location + " ") << msg << '\n';
+                           << "] " << (location.isEmpty() ? QString() : location + " ") << safeMsg << '\n';
             g_logStream->flush();
         }
     }
@@ -218,17 +271,17 @@ static void sentryMessageHandler(QtMsgType type, const QMessageLogContext &conte
                             : type == QtWarningMsg  ? "warning"
                             : type == QtDebugMsg    ? "debug"
                                                     : "info";
-        SentryBridge::addBreadcrumb(QStringLiteral("qt"), QString::fromUtf8(level), msg, data);
+        SentryBridge::addBreadcrumb(QStringLiteral("qt"), QString::fromUtf8(level), safeMsg, data);
 
         QVariantMap details = data;
-        details.insert(QStringLiteral("message"), msg);
-        if (type != QtFatalMsg && msg.contains(QLatin1String("No WebView plug-in found!")))
+        details.insert(QStringLiteral("message"), safeMsg);
+        if (type != QtFatalMsg && safeMsg.contains(QLatin1String("No WebView plug-in found!")))
         {
             SentryBridge::captureCritical(QStringLiteral("startup.webview_unavailable"),
                                           QStringLiteral("plugin_missing"), details);
         }
-        else if (type != QtFatalMsg && (msg.contains(QLatin1String("Failed to build graphics pipeline state")) ||
-                                        msg.contains(QLatin1String("MSL function for entry point"))))
+        else if (type != QtFatalMsg && (safeMsg.contains(QLatin1String("Failed to build graphics pipeline state")) ||
+                                        safeMsg.contains(QLatin1String("MSL function for entry point"))))
         {
             // The limiter retains the first warnings, and captureCritical coalesces both
             // symptoms into one Issue without promoting unrelated Qt warnings.
@@ -245,11 +298,11 @@ static void sentryMessageHandler(QtMsgType type, const QMessageLogContext &conte
 
     if (g_previousMessageHandler)
     {
-        g_previousMessageHandler(type, context, msg);
+        g_previousMessageHandler(type, context, safeMsg);
     }
     else
     {
-        QMessageLogger(context.file, context.line, context.function, context.category).debug() << msg;
+        QMessageLogger(context.file, context.line, context.function, context.category).debug() << safeMsg;
     }
 }
 
@@ -468,8 +521,8 @@ int main(int argc, char *argv[])
     };
 
     QString logPath = logFilePath(pathManager->cacheDir());
-    g_logFile = new QFile(logPath);
-    if (g_logFile->open(QIODevice::Append | QIODevice::Text))
+    g_logFile = new QFile();
+    if (openLogFileSecurely(g_logFile, logPath))
     {
         g_logStream = new QTextStream(g_logFile);
         (*g_logStream) << "==============================" << '\n';
@@ -511,7 +564,7 @@ int main(int argc, char *argv[])
             dbDir.mkpath(".");
         sentry_options_set_database_path(options, dbPath.toStdString().c_str());
         sentry_options_set_handler_path(options, handlerPath.toStdString().c_str());
-        qInfo() << "[Config] Sentry DSN:" << QString(AppCfg::SENTRY_DSN).left(40) + "...";
+        qInfo() << "[Config] Sentry host:" << QUrl(QString::fromLatin1(AppCfg::SENTRY_DSN)).host();
         if (!QFile::exists(handlerPath))
         {
             qWarning() << "[Config] Sentry crashpad_handler not found at:" << handlerPath
@@ -644,37 +697,41 @@ int main(int argc, char *argv[])
 
     QObject::connect(dsccBridge, &DsccBridge::encryptFileStarted,
                      [](uint32_t operationId, const QString &sourceFile, const QString &targetFile) {
-                         SentryBridge::addBreadcrumb(QStringLiteral("dscc.crypto"), QStringLiteral("info"),
-                                                     QStringLiteral("encryptFile started"),
-                                                     {{QStringLiteral("operation_id"), operationId},
-                                                      {QStringLiteral("source_file"), sourceFile},
-                                                      {QStringLiteral("target_file"), targetFile}});
+                         SentryBridge::addBreadcrumb(
+                             QStringLiteral("dscc.crypto"), QStringLiteral("info"),
+                             QStringLiteral("encryptFile started"),
+                             {{QStringLiteral("operation_id"), operationId},
+                              {QStringLiteral("source_file"), QFileInfo(sourceFile).fileName()},
+                              {QStringLiteral("target_file"), QFileInfo(targetFile).fileName()}});
                      });
     QObject::connect(dsccBridge, &DsccBridge::encryptFileSucceeded,
                      [](uint32_t operationId, const QString &sourceFile, const QString &targetFile) {
-                         SentryBridge::addBreadcrumb(QStringLiteral("dscc.crypto"), QStringLiteral("info"),
-                                                     QStringLiteral("encryptFile succeeded"),
-                                                     {{QStringLiteral("operation_id"), operationId},
-                                                      {QStringLiteral("source_file"), sourceFile},
-                                                      {QStringLiteral("target_file"), targetFile}});
+                         SentryBridge::addBreadcrumb(
+                             QStringLiteral("dscc.crypto"), QStringLiteral("info"),
+                             QStringLiteral("encryptFile succeeded"),
+                             {{QStringLiteral("operation_id"), operationId},
+                              {QStringLiteral("source_file"), QFileInfo(sourceFile).fileName()},
+                              {QStringLiteral("target_file"), QFileInfo(targetFile).fileName()}});
                      });
     QObject::connect(dsccBridge, &DsccBridge::encryptFileFailed,
                      [](uint32_t operationId, const QString &sourceFile, const QString &targetFile,
                         const dscc::Notification &notification) {
                          Q_UNUSED(notification);
-                         SentryBridge::addBreadcrumb(QStringLiteral("dscc.crypto"), QStringLiteral("error"),
-                                                     QStringLiteral("encryptFile failed"),
-                                                     {{QStringLiteral("operation_id"), operationId},
-                                                      {QStringLiteral("source_file"), sourceFile},
-                                                      {QStringLiteral("target_file"), targetFile}});
+                         SentryBridge::addBreadcrumb(
+                             QStringLiteral("dscc.crypto"), QStringLiteral("error"),
+                             QStringLiteral("encryptFile failed"),
+                             {{QStringLiteral("operation_id"), operationId},
+                              {QStringLiteral("source_file"), QFileInfo(sourceFile).fileName()},
+                              {QStringLiteral("target_file"), QFileInfo(targetFile).fileName()}});
                      });
     QObject::connect(dsccBridge, &DsccBridge::encryptFileCanceled,
                      [](uint32_t operationId, const QString &sourceFile, const QString &targetFile) {
-                         SentryBridge::addBreadcrumb(QStringLiteral("dscc.crypto"), QStringLiteral("info"),
-                                                     QStringLiteral("encryptFile canceled"),
-                                                     {{QStringLiteral("operation_id"), operationId},
-                                                      {QStringLiteral("source_file"), sourceFile},
-                                                      {QStringLiteral("target_file"), targetFile}});
+                         SentryBridge::addBreadcrumb(
+                             QStringLiteral("dscc.crypto"), QStringLiteral("info"),
+                             QStringLiteral("encryptFile canceled"),
+                             {{QStringLiteral("operation_id"), operationId},
+                              {QStringLiteral("source_file"), QFileInfo(sourceFile).fileName()},
+                              {QStringLiteral("target_file"), QFileInfo(targetFile).fileName()}});
                      });
 
     QObject::connect(

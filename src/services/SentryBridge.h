@@ -30,6 +30,11 @@ class SentryBridge : public QObject
     static void installStartupContexts(const QString &appVersion);
     // Re-reads the volatile parts (process/system memory) so reports carry current figures.
     static void refreshRuntimeContext();
+
+    // Redacts credentials, tokens, private keys, and signed approval payloads before
+    // writing to local logs or transmitting telemetry to Sentry.
+    static QString redactText(const QString &input);
+    static QVariantMap redactMap(const QVariantMap &input);
 };
 
 #endif // SENTRYBRIDGE_H

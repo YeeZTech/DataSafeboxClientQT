@@ -294,6 +294,66 @@ class SentryBridgeTest : public QObject
                      .toBool(true));
     }
 
+    void redactsSensitiveSecretsAcrossLogsBreadcrumbsAndEvents()
+    {
+        const QString fakeJwt = QStringLiteral("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyMTIzIn0.c2lnbmF0dXJlMTIzNDU2");
+        const QString rawMsg =
+            QStringLiteral("Error transferring https://sso.example/api/get-user?id=org/u&access_token=%1 "
+                           "Authorization: Bearer secret-bearer-999 {\"client_token\":\"hvs.1234567890abcdef123456\","
+                           "\"domainPriKey\":\"0xdeadbeef\",\"plaintext\":\"c2VjcmV0\",\"approveSign\":\"0xfeedface\","
+                           "\"accessTokenLength\":42}")
+                .arg(fakeJwt);
+
+        const QString redacted = SentryBridge::redactText(rawMsg);
+        QVERIFY(!redacted.contains(fakeJwt));
+        QVERIFY(!redacted.contains("secret-bearer-999"));
+        QVERIFY(!redacted.contains("hvs.1234567890abcdef123456"));
+        QVERIFY(!redacted.contains("0xdeadbeef"));
+        QVERIFY(!redacted.contains("c2VjcmV0"));
+        QVERIFY(!redacted.contains("0xfeedface"));
+        QVERIFY(redacted.contains("\"accessTokenLength\":42"));
+
+        const QVariantMap redactedMap =
+            SentryBridge::redactMap({{"client_token", "hvs.abcdef1234567890123456"},
+                                     {"domainPriKey", "0xdeadbeef"},
+                                     {"operation_id", 77},
+                                     {"accessTokenLength", 128},
+                                     {"message", QStringLiteral("Bearer %1").arg(fakeJwt)}});
+        QCOMPARE(redactedMap.value("client_token").toString(), QStringLiteral("<redacted>"));
+        QCOMPARE(redactedMap.value("domainPriKey").toString(), QStringLiteral("<redacted>"));
+        QCOMPARE(redactedMap.value("operation_id").toInt(), 77);
+        QCOMPARE(redactedMap.value("accessTokenLength").toInt(), 128);
+        QVERIFY(!redactedMap.value("message").toString().contains(fakeJwt));
+
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        QTextStream stream(&file);
+        g_logFile = &file;
+        g_logStream = &stream;
+        g_previousMessageHandler = [](QtMsgType, const QMessageLogContext &, const QString &) {};
+        const auto reset = qScopeGuard([] {
+            g_logFile = nullptr;
+            g_logStream = nullptr;
+        });
+
+        sentryMessageHandler(QtWarningMsg, QMessageLogContext(), rawMsg);
+        QVERIFY(file.seek(0));
+        const QByteArray localLog = file.readAll();
+        QVERIFY(!localLog.contains(fakeJwt.toUtf8()));
+        QVERIFY(!localLog.contains("0xdeadbeef"));
+        QVERIFY(!localLog.contains("hvs.1234567890abcdef123456"));
+
+        const int before = transport.eventSnapshot().size();
+        SentryBridge::captureCritical("test.redaction", "secret_check",
+                                      {{"domainPriKey", "0xdeadbeef"}, {"detail", rawMsg}, {"operation_id", 9}});
+        const auto events = transport.eventSnapshot();
+        QCOMPARE(events.size(), before + 1);
+        const QJsonObject extra = events.last().value("extra").toObject();
+        QCOMPARE(extra.value("domainPriKey").toString(), QStringLiteral("<redacted>"));
+        QCOMPARE(extra.value("operation_id").toInt(), 9);
+        QVERIFY(!extra.value("detail").toString().contains(fakeJwt));
+    }
+
     void cleanupTestCase()
     {
         const int before = transport.eventSnapshot().size();
