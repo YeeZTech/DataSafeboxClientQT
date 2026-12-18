@@ -1,4 +1,4 @@
-﻿#include "UpdateManager.h"
+#include "UpdateManager.h"
 #include "AppConfig.h"
 #include <QCoreApplication>
 #include <QDebug>
@@ -74,6 +74,103 @@ static QString formatRemainingTime(qint64 totalSeconds)
         .arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
+static bool isAllowedHttpsDownloadUrl(const QUrl &url)
+{
+    return url.isValid() && !url.isRelative() &&
+           url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0 && !url.host().trimmed().isEmpty();
+}
+
+static bool isAllowedInstallerExtension(const QString &fileName)
+{
+    const QString lower = fileName.trimmed().toLower();
+#if defined(Q_OS_WIN)
+    return lower.endsWith(QStringLiteral(".exe")) || lower.endsWith(QStringLiteral(".msi"));
+#elif defined(Q_OS_MACOS)
+    return lower.endsWith(QStringLiteral(".dmg")) || lower.endsWith(QStringLiteral(".pkg"));
+#else
+    return lower.endsWith(QStringLiteral(".appimage")) || lower.endsWith(QStringLiteral(".deb"));
+#endif
+}
+
+static QString sanitizeInstallerFileName(const QString &rawName, const QString &version, const QString &defaultExt)
+{
+    const QString candidate = rawName.trimmed();
+    const bool validRaw = !candidate.isEmpty() && candidate != QLatin1String(".") && candidate != QLatin1String("..") &&
+                          !candidate.startsWith(QLatin1Char('.')) && !candidate.contains(QLatin1Char('/')) &&
+                          !candidate.contains(QLatin1Char('\\')) && !candidate.contains(QLatin1Char(':')) &&
+                          isAllowedInstallerExtension(candidate);
+    if (validRaw)
+    {
+        return candidate;
+    }
+
+    QString safeVersion = normalizeVersionString(version);
+    safeVersion.remove(QRegularExpression(QStringLiteral("[^0-9A-Za-z._-]")));
+    if (safeVersion.isEmpty())
+    {
+        safeVersion = QStringLiteral("latest");
+    }
+    return QStringLiteral("DataSafeboxSetup-%1.%2").arg(safeVersion, defaultExt);
+}
+
+static bool isSafeUpdateFilePath(const QString &cacheDirectory, const QString &filePath, bool mustExist)
+{
+    const QString trimmedCache = QDir::cleanPath(cacheDirectory.trimmed());
+    const QString trimmedFile = QDir::cleanPath(filePath.trimmed());
+    if (trimmedCache.isEmpty() || trimmedFile.isEmpty())
+    {
+        return false;
+    }
+
+    const QString updateDirPath = QDir::cleanPath(QDir(trimmedCache).filePath(QStringLiteral("update")));
+    const QFileInfo updateDirInfo(updateDirPath);
+    if (updateDirInfo.isSymLink())
+    {
+        return false;
+    }
+
+    const QFileInfo fileInfo(trimmedFile);
+    const QString fileName = fileInfo.fileName();
+    if (fileName.isEmpty() || fileName == QLatin1String(".") || fileName == QLatin1String("..") ||
+        fileName.startsWith(QLatin1Char('.')) || fileName.contains(QLatin1Char('/')) ||
+        fileName.contains(QLatin1Char('\\')) || !isAllowedInstallerExtension(fileName))
+    {
+        return false;
+    }
+
+    if (fileInfo.isSymLink())
+    {
+        return false;
+    }
+    if (mustExist && (!fileInfo.exists() || !fileInfo.isFile()))
+    {
+        return false;
+    }
+    if (fileInfo.exists() && !fileInfo.isFile())
+    {
+        return false;
+    }
+
+    const QFileInfo parentInfo(fileInfo.absolutePath());
+    if (parentInfo.isSymLink())
+    {
+        return false;
+    }
+
+    QString expectedDir = updateDirInfo.canonicalFilePath();
+    QString actualParent = parentInfo.canonicalFilePath();
+    if (expectedDir.isEmpty() || actualParent.isEmpty())
+    {
+        expectedDir = QDir::cleanPath(updateDirInfo.absoluteFilePath());
+        actualParent = QDir::cleanPath(parentInfo.absoluteFilePath());
+    }
+#ifdef Q_OS_WIN
+    return actualParent.compare(expectedDir, Qt::CaseInsensitive) == 0;
+#else
+    return actualParent == expectedDir;
+#endif
+}
+
 UpdateManager::UpdateManager(QObject *parent)
     : QObject(parent), m_networkManager(new QNetworkAccessManager(this)), m_forceUpdate(false), m_clientSize(0),
       m_isDownloading(false), m_isChecking(false), m_manualCheck(false), m_downloadProgress(0.0),
@@ -82,15 +179,15 @@ UpdateManager::UpdateManager(QObject *parent)
       ,
       m_hasPendingInstall(false)
 {
-    m_networkManager = new QNetworkAccessManager(this);
     m_speedTimer = new QTimer(this);
     m_speedTimer->setInterval(1000); // 1 second
     connect(m_speedTimer, &QTimer::timeout, this, &UpdateManager::updateSpeed);
 
     // Initialize pending install state file path
-    QString cacheDir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-                           .filePath(AppCfg::environmentDirName());
-    m_pendingInstallStateFile = QDir(cacheDir).filePath(".pending_install");
+    QString rootDir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                          .filePath(AppCfg::environmentDirName());
+    m_cacheDirectory = QDir::cleanPath(QDir(rootDir).filePath(QStringLiteral("cache")));
+    m_pendingInstallStateFile = QDir(rootDir).filePath(".pending_install");
 
     // Load pending install state from disk
     loadPendingInstallState();
@@ -162,7 +259,19 @@ bool UpdateManager::hasPendingInstall() const
 
 void UpdateManager::setCacheDirectory(const QString &cacheDir)
 {
-    m_cacheDirectory = QDir::cleanPath(cacheDir);
+    const QString cleaned = QDir::cleanPath(cacheDir.trimmed());
+    if (cleaned.isEmpty() || cleaned == m_cacheDirectory)
+    {
+        return;
+    }
+
+    const bool hadPending = m_hasPendingInstall;
+    m_cacheDirectory = cleaned;
+    loadPendingInstallState();
+    if (hadPending != m_hasPendingInstall)
+    {
+        emit pendingInstallChanged();
+    }
 }
 
 void UpdateManager::checkUpdate(bool manual)
@@ -180,13 +289,8 @@ void UpdateManager::checkUpdate(bool manual)
     request.setUrl(QUrl(updateUrl));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded;charset=utf-8");
     request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(15000);
-
-#if QT_CONFIG(ssl)
-    QSslConfiguration sslConfig = QSslConfiguration::defaultConfiguration();
-    sslConfig.setPeerVerifyMode(QSslSocket::VerifyNone);
-    request.setSslConfiguration(sslConfig);
-#endif
 
     // This endpoint takes no request parameters; send an empty form body.
     QNetworkReply *reply = m_networkManager->post(request, QByteArray());
@@ -237,29 +341,50 @@ void UpdateManager::checkUpdate(bool manual)
                         // Resolve the download URL and (approximate) size for the platform we
                         // are running on, so startDownload() fetches the matching installer.
 #if defined(Q_OS_WIN)
-                        m_downloadUrl = data["downloadWin"].toString();
+                        const QString rawDownloadUrl = data["downloadWin"].toString().trimmed();
                         m_clientSize = parseSizeToBytes(data["sizeWin"].toString());
                         const QString defaultExt = QStringLiteral("exe");
 #elif defined(Q_OS_MACOS)
-                        m_downloadUrl = data["downloadMac"].toString();
+                        const QString rawDownloadUrl = data["downloadMac"].toString().trimmed();
                         m_clientSize = parseSizeToBytes(data["sizeMac"].toString());
                         const QString defaultExt = QStringLiteral("dmg");
 #else
-                        m_downloadUrl = data["downloadLinux"].toString();
+                        const QString rawDownloadUrl = data["downloadLinux"].toString().trimmed();
                         m_clientSize = parseSizeToBytes(data["sizeLinux"].toString());
                         const QString defaultExt = QStringLiteral("deb");
 #endif
 
-                        // Resolve the local installer path: <cache>/update/<filename>.
-                        if (!m_downloadUrl.isEmpty() && !m_cacheDirectory.isEmpty())
+                        const QUrl parsedDownloadUrl(rawDownloadUrl);
+                        if (!isAllowedHttpsDownloadUrl(parsedDownloadUrl))
                         {
-                            QString fileName = QUrl(m_downloadUrl).fileName();
-                            if (fileName.isEmpty())
-                                fileName = QStringLiteral("DataSafeboxSetup-%1.%2").arg(m_latestVersion, defaultExt);
+                            qWarning().noquote()
+                                << QStringLiteral("[UpdateCheck] rejected non-HTTPS or invalid download URL");
+                            m_downloadUrl.clear();
+                            m_downloadedFilePath.clear();
+                            if (manual)
+                            {
+                                emit checkUpdateFailed(tr("Invalid download URL"));
+                            }
+                            reply->deleteLater();
+                            return;
+                        }
+
+                        m_downloadUrl = rawDownloadUrl;
+                        m_downloadedFilePath.clear();
+
+                        // Resolve the local installer path: <cache>/update/<filename>.
+                        if (!m_cacheDirectory.isEmpty())
+                        {
+                            const QString fileName =
+                                sanitizeInstallerFileName(parsedDownloadUrl.fileName(), m_latestVersion, defaultExt);
                             QDir updateDir(QDir(m_cacheDirectory).filePath(QStringLiteral("update")));
                             if (!updateDir.exists())
                                 updateDir.mkpath(QStringLiteral("."));
-                            m_downloadedFilePath = updateDir.filePath(fileName);
+                            const QString candidatePath = QDir::cleanPath(updateDir.filePath(fileName));
+                            if (isSafeUpdateFilePath(m_cacheDirectory, candidatePath, false))
+                            {
+                                m_downloadedFilePath = candidatePath;
+                            }
                         }
 
                         emit updateAvailable(m_latestVersion, m_updateDescription, m_forceUpdate);
@@ -326,7 +451,8 @@ void UpdateManager::checkRemoteFileStatus()
     }
 
     // If local file doesn't exist, no need to HEAD Check
-    if (!QFile::exists(m_downloadedFilePath))
+    if (!isSafeUpdateFilePath(m_cacheDirectory, m_downloadedFilePath, true) ||
+        !isAllowedHttpsDownloadUrl(QUrl(m_downloadUrl)))
     {
         emit downloadProgressChanged(0.0);
         emit updateAvailable(m_latestVersion, m_updateDescription, m_forceUpdate);
@@ -335,6 +461,7 @@ void UpdateManager::checkRemoteFileStatus()
 
     QNetworkRequest headRequest;
     headRequest.setUrl(QUrl(m_downloadUrl));
+    headRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *headReply = m_networkManager->head(headRequest);
 
     connect(headReply, &QNetworkReply::finished, this, [this, headReply]() {
@@ -402,27 +529,18 @@ void UpdateManager::startDownload()
     if (m_isDownloading)
         return;
 
-    if (m_downloadUrl.isEmpty())
+    const QUrl downloadUrl(m_downloadUrl);
+    if (!isAllowedHttpsDownloadUrl(downloadUrl))
     {
         emit downloadFailed(tr("Invalid download URL"));
         return;
     }
 
-    // If local installer is already complete, skip download and enter install flow directly.
-    if (!m_downloadedFilePath.isEmpty() && QFile::exists(m_downloadedFilePath) && m_clientSize > 0)
+    if (!isSafeUpdateFilePath(m_cacheDirectory, m_downloadedFilePath, false))
     {
-        qint64 localSize = QFileInfo(m_downloadedFilePath).size();
-        if (localSize == m_clientSize)
-        {
-            m_downloadProgress = 1.0;
-            emit downloadProgressChanged(1.0);
-            installUpdate();
-            return;
-        }
-        if (localSize > m_clientSize)
-        {
-            QFile::remove(m_downloadedFilePath);
-        }
+        qWarning().noquote() << QStringLiteral("[UpdateDownload] rejected unsafe target path");
+        emit downloadFailed(tr("Cannot create download file"));
+        return;
     }
 
     // Check for existing partial file for resume
@@ -442,6 +560,12 @@ void UpdateManager::startDownload()
     bool resume = false;
     if (m_downloadFile->exists())
     {
+        const QFileInfo existingInfo(m_downloadedFilePath);
+        if (existingInfo.isSymLink() || !existingInfo.isFile())
+        {
+            emit downloadFailed(tr("Cannot create download file"));
+            return;
+        }
         existingSize = m_downloadFile->size();
 
         if (m_clientSize > 0 && existingSize > m_clientSize)
@@ -471,7 +595,8 @@ void UpdateManager::startDownload()
         return; // Add this check again just in case
 
     QNetworkRequest request;
-    request.setUrl(QUrl(m_downloadUrl));
+    request.setUrl(downloadUrl);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     // Only set Range header if we actually need it and file exists
     if (existingSize > 0)
@@ -487,11 +612,19 @@ void UpdateManager::startDownload()
     m_currentReply->setProperty("resumeOffset", existingSize);
     m_currentReply->setProperty("rangeFallbackApplied", false);
 
-    // If server ignores Range and responds with full body (200 without Content-Range),
-    // switch to truncate-write mode before appending payload to avoid a corrupted installer file.
+    // Verify redirect target stays HTTPS and switch to truncate-write mode if the
+    // server ignores Range (200 without Content-Range).
     connect(m_currentReply, &QNetworkReply::metaDataChanged, this, [this]() {
         if (!m_currentReply || !m_downloadFile)
         {
+            return;
+        }
+
+        if (!isAllowedHttpsDownloadUrl(m_currentReply->url()))
+        {
+            qWarning().noquote() << QStringLiteral("[UpdateDownload] aborted after redirect to non-HTTPS URL");
+            m_currentReply->setProperty("rejectedNonHttps", true);
+            m_currentReply->abort();
             return;
         }
 
@@ -575,6 +708,12 @@ void UpdateManager::onDownloadReadyRead()
 {
     if (m_downloadFile && m_currentReply)
     {
+        if (!isAllowedHttpsDownloadUrl(m_currentReply->url()))
+        {
+            m_currentReply->setProperty("rejectedNonHttps", true);
+            m_currentReply->abort();
+            return;
+        }
         QByteArray data = m_currentReply->readAll();
         m_downloadFile->write(data);
         m_bytesReceivedSinceLastTimer += data.size();
@@ -722,11 +861,28 @@ void UpdateManager::onDownloadFinished()
 
     const QNetworkReply::NetworkError err = m_currentReply->error();
     const int httpCode = m_currentReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const qint64 resumeOffset = m_currentReply->property("resumeOffset").toLongLong();
+    const bool rejectedNonHttps =
+        m_currentReply->property("rejectedNonHttps").toBool() || !isAllowedHttpsDownloadUrl(m_currentReply->url());
+
+    if (rejectedNonHttps)
+    {
+        if (isSafeUpdateFilePath(m_cacheDirectory, m_downloadedFilePath, true))
+        {
+            QFile::remove(m_downloadedFilePath);
+        }
+        emit downloadFailed(tr("Invalid download URL"));
+        m_currentReply->deleteLater();
+        m_currentReply = nullptr;
+        return;
+    }
 
     // A 416 (Requested Range Not Satisfiable) while resuming means the local file is
     // already complete — the server has nothing past the bytes we already hold. Treat it
     // as a finished download and continue to the install flow instead of reporting failure.
-    const bool finishedOk = (err == QNetworkReply::NoError) || (httpCode == 416);
+    const bool finishedOk = ((err == QNetworkReply::NoError && (httpCode == 200 || httpCode == 206 || httpCode == 0)) ||
+                             (httpCode == 416 && resumeOffset > 0)) &&
+                            isSafeUpdateFilePath(m_cacheDirectory, m_downloadedFilePath, true);
 
     if (finishedOk)
     {
@@ -737,7 +893,7 @@ void UpdateManager::onDownloadFinished()
         emit pendingInstallReminder(m_downloadedFilePath);
         qInfo().noquote() << QStringLiteral("[UpdateDownload] finished%1 => file=%2, size=%3")
                                  .arg(httpCode == 416 ? QStringLiteral(" (already complete)") : QString())
-                                 .arg(m_downloadedFilePath)
+                                 .arg(QFileInfo(m_downloadedFilePath).fileName())
                                  .arg(QFileInfo(m_downloadedFilePath).size());
     }
     else if (err != QNetworkReply::OperationCanceledError)
@@ -752,15 +908,16 @@ void UpdateManager::onDownloadFinished()
 void UpdateManager::installUpdate()
 {
     QString installerPath = m_downloadedFilePath;
-    if ((installerPath.isEmpty() || !QFile::exists(installerPath)) && !m_pendingInstallFilePath.isEmpty() &&
-        QFile::exists(m_pendingInstallFilePath))
+    if ((installerPath.isEmpty() || !isSafeUpdateFilePath(m_cacheDirectory, installerPath, true)) &&
+        !m_pendingInstallFilePath.isEmpty() && isSafeUpdateFilePath(m_cacheDirectory, m_pendingInstallFilePath, true))
     {
         installerPath = m_pendingInstallFilePath;
         m_downloadedFilePath = installerPath;
     }
 
-    if (installerPath.isEmpty() || !QFile::exists(installerPath))
+    if (!isSafeUpdateFilePath(m_cacheDirectory, installerPath, true))
     {
+        qWarning().noquote() << QStringLiteral("[UpdateInstall] rejected missing or unsafe installer path");
         emit checkUpdateFailed(tr("Installer file not found, please download again"));
         return;
     }
@@ -794,15 +951,9 @@ void UpdateManager::installUpdate()
 
 void UpdateManager::markPendingInstall()
 {
-    if (m_downloadedFilePath.isEmpty())
+    if (!isSafeUpdateFilePath(m_cacheDirectory, m_downloadedFilePath, true))
     {
-        return;
-    }
-
-    if (!QFile::exists(m_downloadedFilePath))
-    {
-        qWarning().noquote()
-            << QStringLiteral("[PendingInstall] skip mark: installer not found => %1").arg(m_downloadedFilePath);
+        qWarning().noquote() << QStringLiteral("[PendingInstall] skip mark: installer missing or outside update dir");
         return;
     }
 
@@ -867,13 +1018,13 @@ void UpdateManager::loadPendingInstallState()
         return;
     }
 
-    // Verify the file still exists
-    if (!QFile::exists(m_pendingInstallFilePath))
+    // Verify the pending installer path strictly resides inside <cache>/update and is a regular file.
+    if (!isSafeUpdateFilePath(m_cacheDirectory, m_pendingInstallFilePath, true))
     {
         m_hasPendingInstall = false;
         m_pendingInstallFilePath.clear();
         m_latestVersion.clear();
-        qWarning() << "[PendingInstall] state exists but installer missing, cleared in memory";
+        qWarning() << "[PendingInstall] state installer missing or outside update dir, ignored";
     }
     else
     {
@@ -893,7 +1044,10 @@ void UpdateManager::loadPendingInstallState()
             qInfo().noquote() << QStringLiteral("[PendingInstall] installer v%1 not newer than current v%2, "
                                                 "clearing stale pending state")
                                      .arg(m_latestVersion, currentVersion());
-            QFile::remove(m_pendingInstallFilePath);
+            if (isSafeUpdateFilePath(m_cacheDirectory, m_pendingInstallFilePath, true))
+            {
+                QFile::remove(m_pendingInstallFilePath);
+            }
             m_hasPendingInstall = false;
             m_pendingInstallFilePath.clear();
             m_latestVersion.clear();
@@ -902,7 +1056,8 @@ void UpdateManager::loadPendingInstallState()
             return;
         }
 
-        qInfo().noquote() << QStringLiteral("[PendingInstall] restored => file=%1").arg(m_pendingInstallFilePath);
+        qInfo().noquote() << QStringLiteral("[PendingInstall] restored => file=%1")
+                                 .arg(QFileInfo(m_pendingInstallFilePath).fileName());
     }
 }
 
