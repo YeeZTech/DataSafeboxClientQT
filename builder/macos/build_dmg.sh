@@ -12,7 +12,7 @@
 #       --password "<app-specific-password>"
 #
 # Overridable via environment variables:
-#   QT_VERSION, SENTRY_ROOT_DIR, DSCC_DIR
+#   QT_VERSION, SENTRY_ROOT_DIR, DSCC_DIR, MACOSX_DEPLOYMENT_TARGET
 #
 # sentry-native is expected to be installed via Homebrew:
 #   brew install sentry-native
@@ -41,7 +41,8 @@ APP_NAME="DataSafebox"
 DMG_APP_NAME="${DMG_APP_NAME:-数据安全柜控制台}"
 PRO_FILE="${PROJECT_DIR}/datasafebox-qt-client.pro"
 QT_VERSION="${QT_VERSION:-6.7.3}"
-DEPLOY_TARGET="12.0"
+DEPLOY_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
+export MACOSX_DEPLOYMENT_TARGET="${DEPLOY_TARGET}"
 BUILD_DIR="${PROJECT_DIR}/build/macos"
 DIST_DIR="${SCRIPT_DIR}"
 
@@ -111,9 +112,8 @@ VERSION="$(grep -oE '<Version>[^<]+' \
     2>/dev/null | head -1 | sed 's|<Version>||')"
 VERSION="${VERSION:-1.0.0}"
 
-# Architecture suffix for the output name. CI sets it (_arm64 / _x64) so the two
-# macOS legs of the same version don't collide; local builds leave it empty and
-# still get plain DataSafebox_<version>.dmg.
+# Architecture suffix for the output name. CI sets it (_arm64); local builds
+# leave it empty and still get plain DataSafebox_<version>.dmg.
 DMG_SUFFIX="${DMG_SUFFIX:-}"
 DMG_NAME="DataSafebox_${VERSION}${DMG_SUFFIX}.dmg"
 
@@ -121,6 +121,7 @@ printf "\n"
 printf "==================================================\n"
 printf "  DatasafeBox %-8s  macOS Build + Package\n" "${VERSION}"
 printf "  Arch    : %s\n"        "${ARCH}"
+printf "  Target  : macOS >= %s\n" "${DEPLOY_TARGET}"
 printf "  Qt      : %s\n"       "${QT_DIR}"
 printf "  Sentry  : %s\n"       "${SENTRY_ROOT:-<not found>}"
 printf "  DSCC    : %s\n"       "${DSCC_DIR:-<not set>}"

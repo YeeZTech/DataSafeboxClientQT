@@ -181,28 +181,25 @@ jobs:
 
   # ============================================================
   # macOS — Clang + Qt 6.7.3 + macdeployqt → .dmg
-  # arm64（macos-14，Apple Silicon）+ x64（macos-15-intel，Intel）两条腿，
-  # 各自匹配 DSCC 的 macos-arm64 / macos-x64 SDK 包（两个包目录结构完全一致，
-  # 打包脚本无需按架构分支）。Qt 的 macOS desktop 包本身是 universal，两条腿
-  # 用同一个 clang_64 包；产出的二进制随宿主 runner 的架构。
-  # 单一安装包 DataSafebox_<version>_<arch>.dmg，内置测试/正式两套配置
+  # 仅构建 arm64（macos-15，Apple Silicon，最低兼容 macOS 14.0），匹配 DSCC 的
+  # macos-arm64 SDK 包（对齐 data-safebox-core，不再支持 macOS Intel x64）。
+  # Qt 的 macOS desktop 包本身是 universal，产出的二进制随宿主 runner 架构。
+  # 单一安装包 DataSafebox_<version>_arm64.dmg，内置测试/正式两套配置
   # ============================================================
   build-macos:
     name: macOS (${{ matrix.arch }})
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms != 'windows' }}
     runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
             dscc_asset: dscc-sdk-macos-arm64.zip
             dmg_suffix: '_arm64'
-          - arch: x64
-            runner: macos-15-intel
-            dscc_asset: dscc-sdk-macos-x64.zip
-            dmg_suffix: '_x64'
 
     steps:
       - name: Checkout
@@ -220,7 +217,6 @@ jobs:
           cache:   true
 
       # 构建依赖：图标渲染(librsvg) + pkg-config + sentry-native + Pillow
-      # （brew 按 runner 架构装对应 bottle，两条腿共用这一步）
       - name: Install build dependencies (Homebrew)
         run: brew install librsvg pkg-config sentry-native
 
@@ -364,7 +360,6 @@ jobs:
             artifacts/DataSafebox-windows-x64/DataSafebox_*.exe
             artifacts/DataSafebox-windows-arm64/DataSafebox_*.exe
             artifacts/DataSafebox-macos-arm64/DataSafebox_*.dmg
-            artifacts/DataSafebox-macos-x64/DataSafebox_*.dmg
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
