@@ -554,7 +554,12 @@ int main(int argc, char *argv[])
         sentry_options_set_environment(options, AppCfg::currentProfile().isTest ? "test" : "production");
         // Structured Logs: a separate, always-on stream (shown in Sentry's Logs explorer and
         // trace-correlated on event detail pages) independent of breadcrumbs/Issues.
+        // Enabled by default since sentry-native 0.13; the setter was removed in 0.17.0.
+#ifndef SENTRY_SDK_VERSION_AT_LEAST
         sentry_options_set_enable_logs(options, 1);
+#elif !SENTRY_SDK_VERSION_AT_LEAST(0, 17, 0)
+        sentry_options_set_enable_logs(options, 1);
+#endif
 #ifdef QT_DEBUG
         sentry_options_set_debug(options, 1);
 #endif
