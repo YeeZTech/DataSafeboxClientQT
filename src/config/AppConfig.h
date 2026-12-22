@@ -32,7 +32,8 @@ struct ServerProfile
     const char *id; // 持久化标识（"prod"/"test"），不可更改
     bool isTest;
     const char *apiBaseUrl;      // 后端 API 基础地址（同时传给 DSCC 作 domain manager）
-    const char *soketiWsHost;    // Soketi 消息推送 WebSocket 主机
+    const char *soketiWsHost;    // 历史 Soketi 主机标识（参与 environmentDirName 哈希，不可改动以兼容老目录）
+    const char *soketiWsUrl;     // 实际连接的 Soketi WebSocket 基地址（正式环境含 /message 前缀）
     const char *casdoorEndpoint; // Casdoor SSO（同时传给 DSCC 作用户查询服务）
     const char *casdoorClientId;
     const char *casdoorRedirectUri;
@@ -50,6 +51,7 @@ inline constexpr ServerProfile PROD_PROFILE = {
     false,
     "https://dsbox-api.dianshudata.com",
     "wss://dsbox-api.dianshudata.com",
+    "wss://dsbox-api.dianshudata.com/message",
     "https://sso.dianshudata.com",
     DSBOX_CASDOOR_CLIENT_ID_PROD,
     "https://account.dianshudata.com/callback/",
@@ -64,6 +66,7 @@ inline constexpr ServerProfile TEST_PROFILE = {
     "test",
     true,
     "https://test-dsbox.dianshudata.com",
+    "ws://49.232.246.86:6001",
     "ws://49.232.246.86:6001",
     "https://test-sso.dianshudata.com",
     DSBOX_CASDOOR_CLIENT_ID_TEST,
@@ -217,6 +220,10 @@ class AppConfig : public QObject
     Q_INVOKABLE QString soketiWsHost() const
     {
         return QLatin1String(AppCfg::currentProfile().soketiWsHost);
+    }
+    Q_INVOKABLE QString soketiWsUrl() const
+    {
+        return QLatin1String(AppCfg::currentProfile().soketiWsUrl);
     }
     Q_INVOKABLE QString soketiAppKey() const
     {

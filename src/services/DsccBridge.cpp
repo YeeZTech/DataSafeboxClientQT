@@ -10,7 +10,6 @@
 #include <QMetaType>
 #include <QStandardPaths>
 #include <QStringList>
-#include <QTimer>
 #include <algorithm>
 #ifndef Q_OS_WIN
 #include <fcntl.h>
@@ -24,13 +23,6 @@
 #include "dscc/core/db/domain_db.h"
 #include "dscc/core/db/table/domain_ops.h"
 #include "dscc/core/interface/app_assets.h"
-
-namespace
-{
-// Interval for the session-scoped auto-refresh that keeps the console in sync
-// with domains/audits/messages created on other endpoints (e.g. the CLI).
-constexpr int kSyncTimerIntervalMs = 15 * 1000;
-} // namespace
 
 // Notifications logged under this category are recorded as Sentry diagnostics (with
 // structured data) by logNotification() below, so sentryMessageHandler (main.cpp)
@@ -408,10 +400,6 @@ DsccBridge::DsccBridge(const QString &metaDbPath, const QString &dsccDataRoot, c
       m_credential(credential)
 {
     registerDsccBridgeMetaTypes();
-
-    m_syncTimer = new QTimer(this);
-    m_syncTimer->setInterval(kSyncTimerIntervalMs);
-    connect(m_syncTimer, &QTimer::timeout, this, [this]() { triggerSyncData(); });
 }
 
 DsccBridge::~DsccBridge()
@@ -489,7 +477,6 @@ void DsccBridge::shutdown()
     // parented to the QApplication), and UserAssets::Shutdown() below still logs.
     dscc::detail::SetLoggerSink({});
 #endif
-    stopSyncTimer();
     if (m_assets)
     {
         m_assets->Shutdown();
@@ -519,7 +506,6 @@ void DsccBridge::setCurrentUser(const QString &userId, const QString &userName, 
         return;
     }
 
-    stopSyncTimer();
     if (m_assets)
     {
         m_assets->Shutdown();
@@ -587,16 +573,14 @@ void DsccBridge::setCurrentUser(const QString &userId, const QString &userName, 
     else if (m_assets)
     {
         // Pull server state immediately after login so the lists aren't empty
-        // while the corelib daemon waits ~10s for its first periodic poll, then
-        // keep them fresh for multi-endpoint sync via the session timer.
+        // while Soketi connects; ongoing real-time updates arrive via Soketi
+        // pushes and CoreDaemon's dynamic reconciliation timer.
         triggerSyncData();
-        startSyncTimer();
     }
 }
 
 void DsccBridge::clearCurrentUser()
 {
-    stopSyncTimer();
     if (m_assets)
     {
         m_assets->Shutdown();
@@ -947,6 +931,22 @@ void DsccBridge::connectAssetSignals()
         qInfo().noquote() << QStringLiteral("[DsccBridge] corelib DataSyncFinished operationId=%1").arg(operationId);
         // A sync round merged the latest server state into the local cache;
         // re-read the lists so multi-endpoint changes surface in the UI.
+        loadDomainList();
+        loadMessageList();
+        emit dataSynced();
+    });
+
+    connect(m_assets.get(), &dscc::UserAssets::PushMessageReceived, this,
+            [this](dscc::MessageInfo message, QString eventType) {
+                qInfo().noquote() << QStringLiteral(
+                                         "[DsccBridge] corelib PushMessageReceived messageCode=\"%1\" eventType=\"%2\"")
+                                         .arg(message.message_code, eventType);
+                loadMessageList();
+                emit pushMessageReceived(messageInfoToVariant(message), eventType);
+            });
+
+    connect(m_assets.get(), &dscc::UserAssets::BackgroundDataUpdated, this, [this]() {
+        qInfo().noquote() << QStringLiteral("[DsccBridge] corelib BackgroundDataUpdated");
         loadDomainList();
         loadMessageList();
         emit dataSynced();
@@ -1479,22 +1479,6 @@ void DsccBridge::triggerSyncData()
     // SyncData() returns a Handle whose work starts on Submit(); the round
     // completes asynchronously and fires DataSyncFinished.
     m_assets->SyncData().Submit();
-}
-
-void DsccBridge::startSyncTimer()
-{
-    if (m_syncTimer && !m_syncTimer->isActive())
-    {
-        m_syncTimer->start();
-    }
-}
-
-void DsccBridge::stopSyncTimer()
-{
-    if (m_syncTimer)
-    {
-        m_syncTimer->stop();
-    }
 }
 
 QString DsccBridge::resolveUserNameWithCache(const QHash<QString, QString> &domainLookup, const QString &userId)

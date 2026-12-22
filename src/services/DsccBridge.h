@@ -3,7 +3,6 @@
 
 #include <QHash>
 #include <QObject>
-#include <QTimer>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
@@ -98,15 +97,16 @@ class DsccBridge : public QObject
     void auditInstanceRequestSuccess(uint32_t operation_id, QString instance_code);
     void auditInstanceRequestFailed(uint32_t operation_id, QString instance_code, dscc::Notification notification);
     void coreErrorOccurred(dscc::Notification notification);
-    // Emitted after a corelib sync round (DataSyncFinished) so open views (e.g.
-    // the domain detail page) can refresh their contents for multi-endpoint sync.
+    // Emitted immediately when a real-time Soketi push message arrives and has
+    // been persisted locally.
+    void pushMessageReceived(QVariantMap message, QString eventType);
+    // Emitted after a corelib sync round (DataSyncFinished or BackgroundDataUpdated)
+    // so open views (e.g. the domain detail page) can refresh their contents.
     void dataSynced();
 
   private:
     void connectAssetSignals();
     void triggerSyncData();
-    void startSyncTimer();
-    void stopSyncTimer();
     QString userDomainDbPath(const QString &userId) const;
     bool isDomainInactiveForOperation(const QString &domainCode) const;
     QVariantMap domainInfoToSummary(const dscc::DomainInfo &info) const;
@@ -121,7 +121,6 @@ class DsccBridge : public QObject
     };
 
     std::unique_ptr<dscc::UserAssets> m_assets;
-    QTimer *m_syncTimer = nullptr;
     QString m_metaDbPath;
     QString m_dsccDataRoot;
     QString m_serverUrl;

@@ -361,6 +361,16 @@ ApplicationWindow {
                 securityDomainDetail.reloadAllData();
         }
 
+        function onPushMessageReceived(message, eventType) {
+            // 实时收到欠费/余额/服务状态类推送时，立即刷新顶部欠费横幅状态。
+            if (!window.isLoggedIn || !window.currentUser)
+                return;
+            var ev = eventType || "";
+            if (ev === "" || ev === "MSG_BALANCE_WARNING" || ev === "MSG_CHARGE_REMINDER" || ev === "MSG_SERVICE_PAUSE" || ev === "MSG_DATA_DESTROY") {
+                ArrearsManager.getArrearsOverview(window.currentUser.token || "");
+            }
+        }
+
         function onDomainCreateFailed(operationId, notification) {
             createSecurityDomainForm.isSubmitting = false;
             var msg = DsccBridge.notificationMessage(notification, qsTr("Security domain creation failed"));

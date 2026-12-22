@@ -654,10 +654,11 @@ int main(int argc, char *argv[])
     });
 
     // Register DsccBridge (business logic dynamic library)
-    // 向 DSCC 注入当前环境的服务地址（SSO 用户查询 + OpenBao KMS），必须在任何
-    // DSCC 网络操作之前完成。
+    // 向 DSCC 注入当前环境的服务地址（SSO 用户查询 + OpenBao KMS + Soketi 推送），
+    // 必须在任何 DSCC 网络操作之前完成。
     dscc::SetServiceEndpoints(QLatin1String(AppCfg::currentProfile().casdoorEndpoint),
                               QLatin1String(AppCfg::currentProfile().openbaoServiceUrl));
+    dscc::SetSoketiEndpoint(QLatin1String(AppCfg::currentProfile().soketiWsUrl), QLatin1String(AppCfg::SOKETI_APP_KEY));
     const QString dsccDbPath = pathManager->featureDataDir("dscc");
     QDir().mkpath(dsccDbPath);
     DsccBridge *dsccBridge = new DsccBridge(QDir(dsccDbPath).filePath("meta.db"), dsccDbPath,
