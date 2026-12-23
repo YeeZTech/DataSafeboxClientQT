@@ -17,7 +17,7 @@ BaseDialog {
         Text {
             width: parent.width
             wrapMode: Text.WordWrap
-            text: qsTr("Encryption can only be performed by the security domain creator. As a user, you only need to receive the encrypted files and import them into a security domain instance to use them normally.")
+            text: qsTr("Encryption can only be performed by the domain creator. As a user, you only need to receive the encrypted files and import them into a domain instance to use them normally.")
             font.pixelSize: Theme.Typography.body
             lineHeight: 22
             lineHeightMode: Text.FixedHeight

@@ -52,7 +52,7 @@ BaseDialog {
 
         Text {
             width: parent.width
-            text: qsTr("File encryption successful! You can send the encrypted file to the recipient. After importing it into their security domain instance, they will be able to use it normally.")
+            text: qsTr("File encryption successful! You can send the encrypted file to the recipient. After importing it into their domain instance, they will be able to use it normally.")
             font.pixelSize: Theme.Typography.small
             color: Theme.Colors.textLabel
             wrapMode: Text.WordWrap

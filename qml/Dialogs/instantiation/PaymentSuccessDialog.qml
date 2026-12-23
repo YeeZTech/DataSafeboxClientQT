@@ -7,7 +7,7 @@ BaseDialog {
     id: root
     dialogWidth: 448
     height: 303.28
-    title: qsTr("Security Domain Instance Payment Confirmation")
+    title: qsTr("Domain Instance Payment Confirmation")
     onCloseRequested: cancelClicked()
 
     signal confirmClicked

@@ -196,7 +196,7 @@ BaseDialog {
                         id: reasonArea
                         anchors.fill: parent
                         wrapMode: TextEdit.Wrap
-                        placeholderText: qsTr("Enter export reason. Visible to the security domain creator and retained as audit record.")
+                        placeholderText: qsTr("Enter export reason. Visible to the domain creator and retained as audit record.")
                         text: root.reasonText
                         font.pixelSize: Theme.Typography.body
                         color: Theme.Colors.textHeading

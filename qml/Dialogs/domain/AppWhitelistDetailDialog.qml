@@ -181,7 +181,7 @@ BaseDialog {
                     spacing: 4
 
                     SelectableText {
-                        text: qsTr("Security Domain Instance Name")
+                        text: qsTr("Domain Instance Name")
                         font.pixelSize: Theme.Typography.body
                         color: Theme.Colors.textCaption
                     }

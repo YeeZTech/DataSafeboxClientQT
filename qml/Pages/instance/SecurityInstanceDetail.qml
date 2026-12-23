@@ -191,7 +191,7 @@ Item {
                 SelectableText {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: instanceData.name || qsTr("Security Domain Instance")
+                    text: instanceData.name || qsTr("Domain Instance")
 
                     // Import File Button（仅运行中实例显示）
                     PrimaryButton {
@@ -207,7 +207,7 @@ Item {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.isAuthorizedInstance
-                        text: qsTr("Encrypt File to This Security Domain")
+                        text: qsTr("Encrypt File to This Domain")
                         onClicked: {
                             var durationText = instanceData.duration ? instanceData.duration.toString() : "1";
                             instantiationPaymentDialog.durationText = durationText;

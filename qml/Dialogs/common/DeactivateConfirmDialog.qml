@@ -10,10 +10,10 @@ BaseDialog {
     onCloseRequested: cancelClicked()
 
     property string domainName: ""
-    property string titleText: qsTr("Confirm Deactivate Security Domain")
+    property string titleText: qsTr("Confirm Deactivate Domain")
     // %1 is replaced with the domain/instance name; keeps the full sentence translatable
-    property string questionTemplate: qsTr("Are you sure you want to deactivate security domain \"%1\" ?")
-    property string descriptionText: qsTr("After deactivation, you will be unable to edit any information of this security domain, and all content will become read-only. This operation will not affect existing security domain instances.")
+    property string questionTemplate: qsTr("Are you sure you want to deactivate domain \"%1\" ?")
+    property string descriptionText: qsTr("After deactivation, you will be unable to edit any information of this domain, and all content will become read-only. This operation will not affect existing domain instances.")
     property bool showDescription: true
     property string confirmButtonText: qsTr("Confirm Deactivate")
     signal confirmClicked

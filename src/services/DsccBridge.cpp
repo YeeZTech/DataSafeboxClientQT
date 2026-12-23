@@ -618,7 +618,7 @@ void DsccBridge::connectAssetSignals()
                 logNotification(QStringLiteral("corelib DomainCreateFailed operationId=%1").arg(operationId),
                                 notification);
                 m_domainCreateFailureMessages.insert(
-                    operationId, notificationDisplayText(notification, tr("Security domain creation failed")));
+                    operationId, notificationDisplayText(notification, tr("Domain creation failed")));
                 emit domainCreateFailed(operationId, notification);
             });
 
@@ -1425,7 +1425,7 @@ QString DsccBridge::domainCreateFailureMessage(uint32_t operationId, const QStri
     }
 
     const QString trimmedFallback = fallback.trimmed();
-    return trimmedFallback.isEmpty() ? tr("Security domain creation failed") : trimmedFallback;
+    return trimmedFallback.isEmpty() ? tr("Domain creation failed") : trimmedFallback;
 }
 
 QString DsccBridge::notificationMessage(const QVariant &notification, const QString &fallback) const
@@ -1788,7 +1788,7 @@ void DsccBridge::createDomain(const QVariantMap &info)
     {
         qWarning().noquote() << QStringLiteral(
             "[DsccBridge] createDomain rejected because UserAssets is not initialized");
-        m_domainCreateFailureMessages.insert(0, tr("Security domain creation failed"));
+        m_domainCreateFailureMessages.insert(0, tr("Domain creation failed"));
         emit domainCreateFailed(0, dscc::Notification());
         return;
     }

@@ -7,7 +7,7 @@ BaseDialog {
     id: root
     dialogWidth: 500
     showCloseButton: true
-    title: qsTr("Security Domain Instantiation")
+    title: qsTr("Domain Instantiation")
 
     Overlay.modal: Rectangle {
         color: "#80000000"
@@ -96,7 +96,7 @@ BaseDialog {
                 }
 
                 Text {
-                    text: qsTr("2. Security domain usage workflow")
+                    text: qsTr("2. Domain usage workflow")
                     font.pixelSize: Theme.Typography.caption
                     font.weight: Font.Medium
                     color: Theme.Colors.textTitle
@@ -114,7 +114,7 @@ BaseDialog {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.margins: 12
-                        text: qsTr("# Step 1: Login") + "\ndv auth login\n\n" + qsTr("# Step 2: List visible security domains") + "\ndv domain list\n\n" + qsTr("# Step 3: Apply for instance creation") + "\ndv instance create \"trade-domain-001\" -n \"instance-wangfang-01\" --disk \"/data/safebox\"\n\n" + qsTr("# Step 4: Start authorized instance") + "\ndv instance start instance-wangfang-01 --force"
+                        text: qsTr("# Step 1: Login") + "\ndv auth login\n\n" + qsTr("# Step 2: List visible domains") + "\ndv domain list\n\n" + qsTr("# Step 3: Apply for instance creation") + "\ndv instance create \"trade-domain-001\" -n \"instance-wangfang-01\" --disk \"/data/safebox\"\n\n" + qsTr("# Step 4: Start authorized instance") + "\ndv instance start instance-wangfang-01 --force"
                         font.family: "Consolas, Courier New, monospace"
                         font.pixelSize: Theme.Typography.small
                         color: "#e8edf3"

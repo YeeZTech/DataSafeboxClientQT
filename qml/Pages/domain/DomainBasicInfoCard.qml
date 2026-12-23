@@ -208,7 +208,7 @@ Card {
                             Text {
                                 id: tooltipLabel
                                 anchors.centerIn: parent
-                                text: qsTr("Who pays the costs incurred after security domain instantiation")
+                                text: qsTr("Who pays the costs incurred after domain instantiation")
                                 font.pixelSize: Theme.Typography.small
                                 color: Theme.Colors.primaryText
                                 wrapMode: Text.NoWrap
@@ -386,7 +386,7 @@ Card {
                     // 停用安全域时"保存"按钮的悬停提示 (PRD 3.3)
                     HintTooltip {
                         parent: editButton
-                        text: qsTr("Security domain is deactivated, this operation is not supported")
+                        text: qsTr("Domain is deactivated, this operation is not supported")
                         visible: editButton.saveBlocked && editButton.hovered
                     }
                 }

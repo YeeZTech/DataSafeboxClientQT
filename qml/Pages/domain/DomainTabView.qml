@@ -156,7 +156,7 @@ Column {
             Text {
                 id: disableText
                 anchors.centerIn: parent
-                text: qsTr("Disable This Security Domain")
+                text: qsTr("Disable This Domain")
                 font.pixelSize: Theme.Typography.body
                 font.weight: Font.Medium
                 color: Theme.Colors.textError
@@ -191,7 +191,7 @@ Column {
             Text {
                 id: removeText
                 anchors.centerIn: parent
-                text: qsTr("Remove This Security Domain")
+                text: qsTr("Remove This Domain")
                 font.pixelSize: Theme.Typography.body
                 font.weight: Font.Medium
                 color: Theme.Colors.textError
@@ -214,7 +214,7 @@ Column {
             id: archiveBtn
             primaryOutline: true
             visible: !root.isArchived
-            text: qsTr("Archive This Security Domain")
+            text: qsTr("Archive This Domain")
             onClicked: root.archiveRequested()
 
             HoverHandler {
@@ -223,7 +223,7 @@ Column {
 
             HintTooltip {
                 parent: archiveBtn
-                text: qsTr("Move this security domain to the archive directory; data and features remain unchanged")
+                text: qsTr("Move this domain to the archive directory; data and features remain unchanged")
                 visible: archiveHover.hovered
             }
         }
@@ -233,7 +233,7 @@ Column {
             id: restoreBtn
             primaryOutline: true
             visible: root.isArchived
-            text: qsTr("Restore This Security Domain")
+            text: qsTr("Restore This Domain")
             onClicked: root.restoreRequested()
 
             HoverHandler {
@@ -242,7 +242,7 @@ Column {
 
             HintTooltip {
                 parent: restoreBtn
-                text: qsTr("Move this security domain back to the security domain directory; original configuration remains unchanged")
+                text: qsTr("Move this domain back to the domain directory; original configuration remains unchanged")
                 visible: restoreHover.hovered
             }
         }

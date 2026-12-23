@@ -96,7 +96,7 @@ Card {
             spacing: 4
 
             SelectableText {
-                text: qsTr("Belongs To Security Domain")
+                text: qsTr("Belongs To Domain")
                 color: Theme.Colors.textCaption
             }
 

@@ -6,7 +6,7 @@ import DataSafebox.Components 1.0
 BaseDialog {
     id: root
     dialogWidth: 446
-    title: qsTr("Remove This Security Domain?")
+    title: qsTr("Remove This Domain?")
     onCloseRequested: cancelClicked()
 
     signal confirmClicked
@@ -50,7 +50,7 @@ BaseDialog {
                 SelectableText {
                     width: warningContent.width - warningIcon.width - warningContent.spacing
                     wrapMode: TextEdit.Wrap
-                    text: qsTr("After removal, this security domain will disappear from the list. This operation cannot be undone.")
+                    text: qsTr("After removal, this domain will disappear from the list. This operation cannot be undone.")
                     font.pixelSize: Theme.Typography.body
                     color: Theme.Colors.textCaption
                 }

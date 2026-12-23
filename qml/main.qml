@@ -373,8 +373,8 @@ ApplicationWindow {
 
         function onDomainCreateFailed(operationId, notification) {
             createSecurityDomainForm.isSubmitting = false;
-            var msg = DsccBridge.notificationMessage(notification, qsTr("Security domain creation failed"));
-            window.showError(msg, qsTr("Security Domain Creation"));
+            var msg = DsccBridge.notificationMessage(notification, qsTr("Domain creation failed"));
+            window.showError(msg, qsTr("Domain Creation"));
             DsccBridge.loadDomainList();
         }
 
@@ -414,8 +414,8 @@ ApplicationWindow {
         }
 
         function onDomainArchiveFailed(operationId, domainCode, notification) {
-            var msg = DsccBridge.notificationMessage(notification, qsTr("Failed to archive security domain"));
-            window.showError(msg, qsTr("Archive Security Domain"));
+            var msg = DsccBridge.notificationMessage(notification, qsTr("Failed to archive domain"));
+            window.showError(msg, qsTr("Archive Domain"));
         }
 
         function onDomainUnarchived(operationId, domainCode) {
@@ -428,8 +428,8 @@ ApplicationWindow {
         }
 
         function onDomainUnarchiveFailed(operationId, domainCode, notification) {
-            var msg = DsccBridge.notificationMessage(notification, qsTr("Failed to restore security domain"));
-            window.showError(msg, qsTr("Restore Security Domain"));
+            var msg = DsccBridge.notificationMessage(notification, qsTr("Failed to restore domain"));
+            window.showError(msg, qsTr("Restore Domain"));
         }
 
         function onMessageReadFailed(operationId, messageCode, notification) {

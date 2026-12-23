@@ -90,7 +90,7 @@ Card {
             SelectableText {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Related Security Domain Instances")
+                text: qsTr("Related Domain Instances")
                 font.pixelSize: Theme.Typography.body
                 color: Theme.Colors.textCaption
             }

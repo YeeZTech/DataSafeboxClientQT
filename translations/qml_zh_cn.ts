@@ -4,7 +4,7 @@
 <context>
     <name>AddVisibleUserDialog</name>
     <message>
-        <source>Security domain is deactivated, this operation is not supported</source>
+        <source>Domain is deactivated, this operation is not supported</source>
         <translation>安全域已停用，暂不支持该操作</translation>
     </message>
     <message>
@@ -96,7 +96,7 @@
     </message>
     <message>
         <location line="+19"/>
-        <source>Security Domain Instance Name</source>
+        <source>Domain Instance Name</source>
         <translation>安全域实例名称</translation>
     </message>
     <message>
@@ -357,17 +357,17 @@
     <name>DeactivateConfirmDialog</name>
     <message>
         <location filename="../qml/Dialogs/common/DeactivateConfirmDialog.qml" line="+16"/>
-        <source>Confirm Deactivate Security Domain</source>
+        <source>Confirm Deactivate Domain</source>
         <translation>停用安全域确认</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Are you sure you want to deactivate security domain &quot;%1&quot; ?</source>
+        <source>Are you sure you want to deactivate domain &quot;%1&quot; ?</source>
         <translation>确定要停用安全域 &quot;%1&quot; 吗？</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>After deactivation, you will be unable to edit any information of this security domain, and all content will become read-only. This operation will not affect existing security domain instances.</source>
+        <source>After deactivation, you will be unable to edit any information of this domain, and all content will become read-only. This operation will not affect existing domain instances.</source>
         <translation>停用后，您将无法编辑该安全域的任何信息，所有内容将变为只读状态。此操作不会影响现有的安全域实例。</translation>
     </message>
     <message>
@@ -385,12 +385,12 @@
     <name>RemoveDomainConfirmDialog</name>
     <message>
         <location filename="../qml/Dialogs/common/RemoveDomainConfirmDialog.qml" line="+8"/>
-        <source>Remove This Security Domain?</source>
+        <source>Remove This Domain?</source>
         <translation>确定移除此安全域吗？</translation>
     </message>
     <message>
         <location line="+44"/>
-        <source>After removal, this security domain will disappear from the list. This operation cannot be undone.</source>
+        <source>After removal, this domain will disappear from the list. This operation cannot be undone.</source>
         <translation>移除后该安全域将从列表中消失，该操作不可恢复。</translation>
     </message>
     <message>
@@ -407,7 +407,7 @@
 <context>
     <name>DomainBasicInfoCard</name>
     <message>
-        <source>Security domain is deactivated, this operation is not supported</source>
+        <source>Domain is deactivated, this operation is not supported</source>
         <translation>安全域已停用，暂不支持该操作</translation>
     </message>
     <message>
@@ -441,7 +441,7 @@
     </message>
     <message>
         <location line="+65"/>
-        <source>Who pays the costs incurred after security domain instantiation</source>
+        <source>Who pays the costs incurred after domain instantiation</source>
         <translation>安全域实例化后产生的费用由谁支付</translation>
     </message>
     <message>
@@ -530,7 +530,7 @@
     </message>
     <message>
         <location line="+22"/>
-        <source>Related Security Domain Instances</source>
+        <source>Related Domain Instances</source>
         <translation>相关安全域实例</translation>
     </message>
     <message>
@@ -653,7 +653,7 @@
         <location filename="../src/services/DsccBridge.cpp" line="+366"/>
         <location line="+639"/>
         <location line="+220"/>
-        <source>Security domain creation failed</source>
+        <source>Domain creation failed</source>
         <translation>安全域创建失败</translation>
     </message>
 </context>
@@ -668,7 +668,7 @@
 <context>
     <name>EncryptFileDialog</name>
     <message>
-        <source>Security domain is deactivated, this operation is not supported</source>
+        <source>Domain is deactivated, this operation is not supported</source>
         <translation>安全域已停用，暂不支持该操作</translation>
     </message>
     <message>
@@ -707,7 +707,7 @@
         <translation>加密失败</translation>
     </message>
     <message>
-        <source>File encryption successful! You can send the encrypted file to the recipient. After importing it into their security domain instance, they will be able to use it normally.</source>
+        <source>File encryption successful! You can send the encrypted file to the recipient. After importing it into their domain instance, they will be able to use it normally.</source>
         <translation>文件加密成功！您可将加密文件发送给使用方，对方将加密文件导入至安全域实例后即可正常使用。</translation>
     </message>
     <message>
@@ -738,7 +738,7 @@
         <location line="-484"/>
         <location line="+71"/>
         <location line="+6"/>
-        <source>Security domain public key not found</source>
+        <source>Domain public key not found</source>
         <translation>未找到安全域公钥</translation>
     </message>
     <message>
@@ -779,7 +779,7 @@
     </message>
     <message>
         <location line="+35"/>
-        <source>Encrypt Files to This Security Domain</source>
+        <source>Encrypt Files to This Domain</source>
         <translation>加密文件到此安全域</translation>
     </message>
     <message>
@@ -881,9 +881,25 @@
         <translation>文件大小</translation>
     </message>
     <message>
+        <source>Domain Instance Name</source>
+        <translation>安全域实例名称</translation>
+    </message>
+    <message>
         <location line="+19"/>
         <source>Files Requested for Export</source>
         <translation>申请导出的文件</translation>
+    </message>
+    <message>
+        <source>Hash Value</source>
+        <translation>哈希值</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>已复制</translation>
     </message>
     <message>
         <location line="+78"/>
@@ -930,7 +946,7 @@
     </message>
     <message>
         <location line="+26"/>
-        <source>Enter export reason. Visible to the security domain creator and retained as audit record.</source>
+        <source>Enter export reason. Visible to the domain creator and retained as audit record.</source>
         <translation>输入导出原因。该信息将对安全域创建者可见，并作为审计记录保留。</translation>
     </message>
     <message>
@@ -1046,12 +1062,12 @@
     <name>InstanceDetailDialog</name>
     <message>
         <location filename="../qml/Dialogs/domain/InstanceDetailDialog.qml" line="+187"/>
-        <source>Security Domain Instance Application Details</source>
+        <source>Domain Instance Application Details</source>
         <translation>安全域实例申请详情</translation>
     </message>
     <message>
         <location line="+0"/>
-        <source>Security Domain Instance Details</source>
+        <source>Domain Instance Details</source>
         <translation>安全域实例详情</translation>
     </message>
     <message>
@@ -1081,7 +1097,7 @@
     </message>
     <message>
         <location line="+20"/>
-        <source>Security Domain Instance Size</source>
+        <source>Domain Instance Size</source>
         <translation>安全域实例大小</translation>
     </message>
     <message>
@@ -1138,12 +1154,12 @@
     </message>
     <message>
         <location line="-372"/>
-        <source>Create Security Domain Instance</source>
+        <source>Create Domain Instance</source>
         <translation>创建安全域实例</translation>
     </message>
     <message>
         <location line="+41"/>
-        <source>Security Domain:</source>
+        <source>Domain:</source>
         <translation>安全域：</translation>
     </message>
     <message>
@@ -1211,7 +1227,7 @@
     <name>InstantiationHelpDialog</name>
     <message>
         <location filename="../qml/Dialogs/instantiation/InstantiationHelpDialog.qml" line="+53"/>
-        <source>Security Domain Instantiation</source>
+        <source>Domain Instantiation</source>
         <translation>安全域实例化</translation>
     </message>
     <message>
@@ -1241,7 +1257,7 @@
     </message>
     <message>
         <location line="+11"/>
-        <source>2. Security domain usage workflow</source>
+        <source>2. Domain usage workflow</source>
         <translation>2. 安全域使用流程</translation>
     </message>
     <message>
@@ -1251,7 +1267,7 @@
     </message>
     <message>
         <location line="+1"/>
-        <source># Step 2: List visible security domains</source>
+        <source># Step 2: List visible domains</source>
         <translation># 步骤2：列出可见的安全域</translation>
     </message>
     <message>
@@ -1274,12 +1290,12 @@
     <name>InstantiationPaymentDialog</name>
     <message>
         <location filename="../qml/Dialogs/instantiation/InstantiationPaymentDialog.qml" line="+51"/>
-        <source>Security Domain Instance Payment Confirmation</source>
+        <source>Domain Instance Payment Confirmation</source>
         <translation>安全域实例支付确认</translation>
     </message>
     <message>
         <location line="+74"/>
-        <source>Instantiating this security domain requires payment of the following fees:</source>
+        <source>Instantiating this domain requires payment of the following fees:</source>
         <translation>实例化此安全域需要支付以下费用：</translation>
     </message>
     <message>
@@ -1426,7 +1442,7 @@
     <name>PaymentSuccessDialog</name>
     <message>
         <location filename="../qml/Dialogs/instantiation/PaymentSuccessDialog.qml" line="+43"/>
-        <source>Security Domain Instance Payment Confirmation</source>
+        <source>Domain Instance Payment Confirmation</source>
         <translation>安全域实例支付确认</translation>
     </message>
     <message>
@@ -1443,11 +1459,11 @@
 <context>
     <name>SecurityDomainDetail</name>
     <message>
-        <source>Failed to remove security domain</source>
+        <source>Failed to remove domain</source>
         <translation>移除安全域失败</translation>
     </message>
     <message>
-        <source>Remove Security Domain</source>
+        <source>Remove Domain</source>
         <translation>移除安全域</translation>
     </message>
     <message>
@@ -1510,27 +1526,27 @@
     <message>
         <location line="+53"/>
         <location line="+464"/>
-        <source>Encrypt Files to This Security Domain</source>
+        <source>Encrypt Files to This Domain</source>
         <translation>加密文件到此安全域</translation>
     </message>
     <message>
         <location line="-442"/>
-        <source>Security domain public key not found</source>
+        <source>Domain public key not found</source>
         <translation>未找到安全域公钥</translation>
     </message>
     <message>
         <location line="+42"/>
         <location line="+405"/>
-        <source>Create Security Domain Instance</source>
+        <source>Create Domain Instance</source>
         <translation>创建安全域实例</translation>
     </message>
     <message>
-        <source>How to Instantiate Security Domain?</source>
+        <source>How to Instantiate Domain?</source>
         <translation>如何实例化安全域？</translation>
     </message>
     <message>
         <location line="+10"/>
-        <source>Related Security Domain Instances</source>
+        <source>Related Domain Instances</source>
         <translation>相关安全域实例</translation>
     </message>
     <message>
@@ -1545,7 +1561,7 @@
     </message>
     <message>
         <location line="+52"/>
-        <source>Disable This Security Domain</source>
+        <source>Disable This Domain</source>
         <translation>停用此安全域</translation>
     </message>
     <message>
@@ -1590,12 +1606,12 @@
     <message>
         <location line="+8"/>
         <location line="+1"/>
-        <source>Failed to disable security domain</source>
+        <source>Failed to disable domain</source>
         <translation>停用安全域失败</translation>
     </message>
     <message>
         <location line="+0"/>
-        <source>Disable Security Domain</source>
+        <source>Disable Domain</source>
         <translation>停用安全域</translation>
     </message>
     <message>
@@ -1622,12 +1638,12 @@
     </message>
     <message>
         <location line="+18"/>
-        <source>Encrypt files into security-domain-exclusive encrypted files usable only within this domain&apos;s instances. Ensures secure file transfer and usage.</source>
+        <source>Encrypt files into domain-exclusive encrypted files usable only within this domain&apos;s instances. Ensures secure file transfer and usage.</source>
         <translation>将文件加密为安全域专属加密文件，仅可在该域实例中使用。确保文件安全传输和使用。</translation>
     </message>
     <message>
         <location line="+5"/>
-        <source>Create an encrypted storage instance on your device. Requires review and approval by the security domain creator before use.</source>
+        <source>Create an encrypted storage instance on your device. Requires review and approval by the domain creator before use.</source>
         <translation>在设备上创建加密存储实例。需安全域创建者审核批准后方可使用。</translation>
     </message>
     <message>
@@ -1637,12 +1653,12 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>Manage who can view this security domain and apply for instances. Creator can add or remove users anytime.</source>
+        <source>Manage who can view this domain and apply for instances. Creator can add or remove users anytime.</source>
         <translation>管理可查看此安全域和申请实例的用户。创建者可随时添加或移除用户。</translation>
     </message>
     <message>
         <location line="+5"/>
-        <source>View all instances under this security domain. Creator can review and manage the full lifecycle of instance applications.
+        <source>View all instances under this domain. Creator can review and manage the full lifecycle of instance applications.
 
 Status:
 - Pending Review: Awaiting creator&apos;s approval
@@ -1690,7 +1706,7 @@ Status:
     <message>
         <location line="+53"/>
         <location line="+865"/>
-        <source>Create Security Domain</source>
+        <source>Create Domain</source>
         <translation>创建安全域</translation>
     </message>
     <message>
@@ -1700,7 +1716,7 @@ Status:
     </message>
     <message>
         <location line="+57"/>
-        <source>Please enter security domain name</source>
+        <source>Please enter domain name</source>
         <translation>请输入安全域名称</translation>
     </message>
     <message>
@@ -1710,7 +1726,7 @@ Status:
     </message>
     <message>
         <location line="+73"/>
-        <source>Please describe the security domain's purpose so other users can understand it.</source>
+        <source>Please describe the domain's purpose so other users can understand it.</source>
         <translation>请描述安全域的用途等信息，以便其他用户了解该安全域的用途。</translation>
     </message>
     <message>
@@ -1726,7 +1742,7 @@ Status:
         <translation>费用承担方：</translation>
     </message>
     <message>
-        <source>Creating a security domain instance will incur fees (1 CNY/GB·Month). The fees can be borne by the security domain creator or the instance user.</source>
+        <source>Creating a domain instance will incur fees (1 CNY/GB·Month). The fees can be borne by the domain creator or the instance user.</source>
         <translation>创建安全域实例将产生费用（1元/GB·月）。费用可由安全域创建者或实例使用者承担。</translation>
     </message>
     <message>
@@ -1776,7 +1792,7 @@ Status:
     </message>
     <message>
         <location line="-1086"/>
-        <source>Security Domain Instance</source>
+        <source>Domain Instance</source>
         <translation>安全域实例</translation>
     </message>
     <message>
@@ -1786,7 +1802,7 @@ Status:
     </message>
     <message>
         <location line="+49"/>
-        <source>Encrypt File to This Security Domain</source>
+        <source>Encrypt File to This Domain</source>
         <translation>加密文件到此安全域</translation>
     </message>
     <message>
@@ -1813,7 +1829,7 @@ Status:
     </message>
     <message>
         <location line="+19"/>
-        <source>Belongs To Security Domain</source>
+        <source>Belongs To Domain</source>
         <translation>所属安全域</translation>
     </message>
     <message>
@@ -2013,17 +2029,17 @@ Status:
     </message>
     <message>
         <location filename="../qml/Components/navigation/Sidebar.qml" line="+84"/>
-        <source>Create Security Domain</source>
+        <source>Create Domain</source>
         <translation>创建安全域</translation>
     </message>
     <message>
         <location line="+136"/>
-        <source>Security Domain</source>
+        <source>Domain</source>
         <translation>安全域</translation>
     </message>
     <message>
         <location line="+308"/>
-        <source>Security Domain Instance</source>
+        <source>Domain Instance</source>
         <translation>安全域实例</translation>
     </message>
     <message>
@@ -2282,12 +2298,12 @@ Location: %1</source>
     </message>
     <message>
         <location line="+58"/>
-        <source>Security domain creation failed</source>
+        <source>Domain creation failed</source>
         <translation>安全域创建失败</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Security Domain Creation</source>
+        <source>Domain Creation</source>
         <translation>安全域创建</translation>
     </message>
     <message>
@@ -2471,19 +2487,19 @@ Location: %1</source>
         <translation>恢复成功</translation>
     </message>
     <message>
-        <source>Failed to archive security domain</source>
+        <source>Failed to archive domain</source>
         <translation>归档安全域失败</translation>
     </message>
     <message>
-        <source>Archive Security Domain</source>
+        <source>Archive Domain</source>
         <translation>归档安全域</translation>
     </message>
     <message>
-        <source>Failed to restore security domain</source>
+        <source>Failed to restore domain</source>
         <translation>恢复安全域失败</translation>
     </message>
     <message>
-        <source>Restore Security Domain</source>
+        <source>Restore Domain</source>
         <translation>恢复安全域</translation>
     </message>
 </context>
@@ -2612,7 +2628,7 @@ Location: %1</source>
     </message>
     <message>
         <location line="+9"/>
-        <source>File encryption successful! You can send the encrypted file to the recipient. After importing it into their security domain instance, they will be able to use it normally.</source>
+        <source>File encryption successful! You can send the encrypted file to the recipient. After importing it into their domain instance, they will be able to use it normally.</source>
         <translation>文件加密成功！您可将加密文件发送给使用方，对方将加密文件导入至安全域实例后即可正常使用。</translation>
     </message>
     <message>
@@ -2657,7 +2673,7 @@ Location: %1</source>
         <translation>传输中断</translation>
     </message>
     <message>
-        <source>Security Domain Instance</source>
+        <source>Domain Instance</source>
         <translation>安全域实例</translation>
     </message>
     <message>
@@ -2687,6 +2703,10 @@ Location: %1</source>
         <source>File not found: %1</source>
         <translation>文件不存在：%1</translation>
     </message>
+    <message>
+        <source>Files inside a domain cannot be transferred directly.</source>
+        <translation>安全域内的文件不能直接传输。</translation>
+    </message>
 </context>
 <context>
     <name>DomainInfoHeader</name>
@@ -2707,7 +2727,7 @@ Location: %1</source>
     </message>
     <message>
         <location line="+17"/>
-        <source>Security domain public key not found</source>
+        <source>Domain public key not found</source>
         <translation>未找到安全域公钥</translation>
     </message>
     <message>
@@ -2720,28 +2740,28 @@ Location: %1</source>
     <name>DomainTabView</name>
     <message>
         <location filename="../qml/Pages/domain/DomainTabView.qml" line="+142"/>
-        <source>Disable This Security Domain</source>
+        <source>Disable This Domain</source>
         <translation>停用此安全域</translation>
     </message>
     <message>
         <location line="+40"/>
-        <source>Remove This Security Domain</source>
+        <source>Remove This Domain</source>
         <translation>移除此安全域</translation>
     </message>
     <message>
-        <source>Archive This Security Domain</source>
+        <source>Archive This Domain</source>
         <translation>归档此安全域</translation>
     </message>
     <message>
-        <source>Restore This Security Domain</source>
+        <source>Restore This Domain</source>
         <translation>恢复此安全域</translation>
     </message>
     <message>
-        <source>Move this security domain to the archive directory; data and features remain unchanged</source>
+        <source>Move this domain to the archive directory; data and features remain unchanged</source>
         <translation>将此安全域移至归档目录，数据与功能保持不变</translation>
     </message>
     <message>
-        <source>Move this security domain back to the security domain directory; original configuration remains unchanged</source>
+        <source>Move this domain back to the domain directory; original configuration remains unchanged</source>
         <translation>将此安全域移回安全域目录，原有配置保持不变</translation>
     </message>
 </context>
@@ -2812,7 +2832,7 @@ Location: %1</source>
     </message>
     <message>
         <location line="+19"/>
-        <source>Belongs To Security Domain</source>
+        <source>Belongs To Domain</source>
         <translation>所属安全域</translation>
     </message>
     <message>
@@ -2918,6 +2938,14 @@ Location: %1</source>
         <source>Failed to set path, please check directory permissions</source>
         <translation>路径设置失败，请检查目录权限</translation>
     </message>
+    <message>
+        <source>Clear all cached files in the following directory?</source>
+        <translation>确定清除以下目录中的所有缓存文件吗？</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
 </context>
 <context>
     <name>UserEncryptHintDialog</name>
@@ -2928,7 +2956,7 @@ Location: %1</source>
     </message>
     <message>
         <location line="+8"/>
-        <source>Encryption can only be performed by the security domain creator. As a user, you only need to receive the encrypted files and import them into a security domain instance to use them normally.</source>
+        <source>Encryption can only be performed by the domain creator. As a user, you only need to receive the encrypted files and import them into a domain instance to use them normally.</source>
         <translation>加密操作仅由安全域创建方执行。使用方只需接收加密文件，并将其导入安全域实例，即可正常使用。</translation>
     </message>
     <message>

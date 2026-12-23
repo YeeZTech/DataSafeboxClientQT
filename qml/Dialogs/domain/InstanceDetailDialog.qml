@@ -6,7 +6,7 @@ import DataSafebox.Components 1.0
 BaseDialog {
     id: root
     dialogWidth: 500
-    title: isApproverView ? qsTr("Security Domain Instance Application Details") : qsTr("Security Domain Instance Details")
+    title: isApproverView ? qsTr("Domain Instance Application Details") : qsTr("Domain Instance Details")
     // Height is intentionally left to BaseDialog's content-driven implicitHeight
     // so the dialog always grows to fit its fields (see BaseDialog dialogBg.implicitHeight).
     onCloseRequested: cancelClicked()
@@ -205,7 +205,7 @@ BaseDialog {
                     spacing: 4
 
                     SelectableText {
-                        text: qsTr("Security Domain Instance Size")
+                        text: qsTr("Domain Instance Size")
                         font.pixelSize: Theme.Typography.body
                         color: Theme.Colors.textCaption
                         width: parent.width

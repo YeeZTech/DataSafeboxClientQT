@@ -933,8 +933,8 @@ Item {
             deactivateDomainState.isPending = false;
             deactivateDomainState.pendingDomainPubKey = "";
             deactivateDomainState.pendingDomainCode = "";
-            var errorMessage = DsccBridge.notificationMessage(notification, qsTr("Failed to disable security domain"));
-            root.errorOccurred(errorMessage || qsTr("Failed to disable security domain"), qsTr("Disable Security Domain"));
+            var errorMessage = DsccBridge.notificationMessage(notification, qsTr("Failed to disable domain"));
+            root.errorOccurred(errorMessage || qsTr("Failed to disable domain"), qsTr("Disable Domain"));
         }
 
         function onDomainClosed(operationId, domainCode) {
@@ -951,8 +951,8 @@ Item {
                 return;
             removeDomainState.isPending = false;
             removeDomainState.pendingDomainCode = "";
-            var errorMessage = DsccBridge.notificationMessage(notification, qsTr("Failed to remove security domain"));
-            root.errorOccurred(errorMessage || qsTr("Failed to remove security domain"), qsTr("Remove Security Domain"));
+            var errorMessage = DsccBridge.notificationMessage(notification, qsTr("Failed to remove domain"));
+            root.errorOccurred(errorMessage || qsTr("Failed to remove domain"), qsTr("Remove Domain"));
         }
 
         // 注意：onDomainDeleted 成功的导航/刷新由 main.qml 统一处理（切换至 home + 刷新列表）
@@ -1041,23 +1041,23 @@ Item {
 
         steps: [
             {
-                title: qsTr("Encrypt Files to This Security Domain"),
-                desc: qsTr("Encrypt files into security-domain-exclusive encrypted files usable only within this domain's instances. Ensures secure file transfer and usage."),
+                title: qsTr("Encrypt Files to This Domain"),
+                desc: qsTr("Encrypt files into domain-exclusive encrypted files usable only within this domain's instances. Ensures secure file transfer and usage."),
                 targetItem: domainInfoHeader.encryptFileButton
             },
             {
-                title: qsTr("Create Security Domain Instance"),
-                desc: qsTr("Create an encrypted storage instance on your device. Requires review and approval by the security domain creator before use."),
+                title: qsTr("Create Domain Instance"),
+                desc: qsTr("Create an encrypted storage instance on your device. Requires review and approval by the domain creator before use."),
                 targetItem: domainInfoHeader.createInstanceButton
             },
             {
                 title: qsTr("Visible User Management"),
-                desc: qsTr("Manage who can view this security domain and apply for instances. Creator can add or remove users anytime."),
+                desc: qsTr("Manage who can view this domain and apply for instances. Creator can add or remove users anytime."),
                 targetItem: domainTabView.visibleUsersCard
             },
             {
-                title: qsTr("Related Security Domain Instances"),
-                desc: qsTr("View all instances under this security domain. Creator can review and manage the full lifecycle of instance applications.\n\nStatus:\n- Pending Review: Awaiting creator's approval\n- Authorized: Ready to start\n- Running: Instance is active\n- Rejected: Application denied\n- Ended: Instance stopped"),
+                title: qsTr("Related Domain Instances"),
+                desc: qsTr("View all instances under this domain. Creator can review and manage the full lifecycle of instance applications.\n\nStatus:\n- Pending Review: Awaiting creator's approval\n- Authorized: Ready to start\n- Running: Instance is active\n- Rejected: Application denied\n- Ended: Instance stopped"),
                 targetItem: domainTabView.relatedInstancesCard
             },
             {

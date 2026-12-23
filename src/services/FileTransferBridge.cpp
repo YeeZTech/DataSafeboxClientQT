@@ -156,7 +156,7 @@ void FileTransferBridge::sendFile(const QString &filePath)
 #ifdef Q_OS_LINUX
     if (isPathInsideMountedSecurityDomain(trimmedPath))
     {
-        emit transferFailed(tr("Files inside a security domain cannot be transferred directly."));
+        emit transferFailed(tr("Files inside a domain cannot be transferred directly."));
         return;
     }
 #endif

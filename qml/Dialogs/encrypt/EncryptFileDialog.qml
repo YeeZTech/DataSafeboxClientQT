@@ -8,7 +8,7 @@ import "FileUtils.js" as FileUtils
 BaseDialog {
     id: root
     dialogWidth: 500
-    title: qsTr("Encrypt Files to This Security Domain")
+    title: qsTr("Encrypt Files to This Domain")
     closePolicy: root._encrypting ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     showCloseButton: !root._encrypting
     onCloseRequested: cancelClicked()
@@ -287,7 +287,7 @@ BaseDialog {
         }
         var pubKey = root.domainPubKey || "";
         if (!pubKey) {
-            root._resultMessage = qsTr("Security domain public key not found");
+            root._resultMessage = qsTr("Domain public key not found");
             root._resultType = "error";
             root._encryptProgressDismissed = false;
             return;
@@ -362,13 +362,13 @@ BaseDialog {
         var pubKey = root.domainPubKey || "";
         if (!pubKey || pubKey === "") {
             // empty stub: show error when public key unavailable
-            root._resultMessage = qsTr("Security domain public key not found");
+            root._resultMessage = qsTr("Domain public key not found");
             root._resultType = "error";
             root._encryptProgressDismissed = false;
             return;
         }
         if (!pubKey || pubKey === "") {
-            root._resultMessage = qsTr("Security domain public key not found");
+            root._resultMessage = qsTr("Domain public key not found");
             root._resultType = "error";
             root._encryptProgressDismissed = false;
             return;
@@ -665,7 +665,7 @@ BaseDialog {
             PrimaryButton {
                 text: qsTr("Encrypt Files")
                 inactive: root.domainInactive
-                disabledTooltipText: qsTr("Security domain is deactivated, this operation is not supported")
+                disabledTooltipText: qsTr("Domain is deactivated, this operation is not supported")
                 // Stay enabled (Item-level) while inactive so the hover tooltip works; `inactive` handles the grayed look.
                 enabled: root.domainInactive || (root._pendingCount > 0 && !root._encrypting)
                 onClicked: root.startEncryption()

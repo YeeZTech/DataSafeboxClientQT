@@ -218,7 +218,7 @@ BaseDialog {
             PrimaryButton {
                 text: qsTr("Add")
                 inactive: root.domainInactive
-                disabledTooltipText: qsTr("Security domain is deactivated, this operation is not supported")
+                disabledTooltipText: qsTr("Domain is deactivated, this operation is not supported")
                 // Stay enabled (Item-level) while inactive so the hover tooltip works; `inactive` handles the grayed look.
                 enabled: root.domainInactive || (accountInput.text.trim() !== "" && !root.isVerifying)
                 loading: root.isVerifying

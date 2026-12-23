@@ -251,7 +251,7 @@ Rectangle {
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Create Security Domain")
+                text: qsTr("Create Domain")
                 onClicked: sidebar.createDomainRequested()
             }
         }
@@ -382,7 +382,7 @@ Rectangle {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Security Domain")
+                                    text: qsTr("Domain")
                                     font.pixelSize: Theme.Typography.body
                                     font.weight: Font.Bold
                                     color: Theme.Colors.primary
@@ -706,7 +706,7 @@ Rectangle {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Security Domain Instance")
+                                    text: qsTr("Domain Instance")
                                     font.pixelSize: Theme.Typography.body
                                     font.weight: Font.Bold
                                     color: Theme.Colors.primary

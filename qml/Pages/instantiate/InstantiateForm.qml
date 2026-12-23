@@ -89,7 +89,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.leftMargin: 32
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Create Security Domain Instance")
+                text: qsTr("Create Domain Instance")
                 font.pixelSize: Theme.Typography.h1
                 font.weight: Font.Medium
                 color: Theme.Colors.textTitle
@@ -130,7 +130,7 @@ Rectangle {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.rightMargin: 0
-                            text: qsTr("Security Domain:")
+                            text: qsTr("Domain:")
                             font.pixelSize: Theme.Typography.h3
                             color: Theme.Colors.textLabel
                         }

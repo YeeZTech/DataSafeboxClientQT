@@ -7,7 +7,7 @@ BaseDialog {
     id: root
     dialogWidth: 448
     height: 382
-    title: qsTr("Security Domain Instance Payment Confirmation")
+    title: qsTr("Domain Instance Payment Confirmation")
     onCloseRequested: cancelClicked()
 
     property string instanceSize: "250 GB"
@@ -56,7 +56,7 @@ BaseDialog {
                     id: warningText
                     width: 320
                     wrapMode: TextEdit.Wrap
-                    text: qsTr("Instantiating this security domain requires payment of the following fees:")
+                    text: qsTr("Instantiating this domain requires payment of the following fees:")
                     font.pixelSize: Theme.Typography.body
                     color: Theme.Colors.textLabel
                 }

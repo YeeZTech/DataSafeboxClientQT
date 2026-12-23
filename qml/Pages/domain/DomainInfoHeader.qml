@@ -96,7 +96,7 @@ Item {
                         return;
                     }
                     if (!root.domainPubKey) {
-                        root.errorOccurred(qsTr("Security domain public key not found"), qsTr("Encrypt File"));
+                        root.errorOccurred(qsTr("Domain public key not found"), qsTr("Encrypt File"));
                         return;
                     }
                     root.encryptRequested();

@@ -79,7 +79,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 32
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Create Security Domain")
+                text: qsTr("Create Domain")
                 font.family: root.fontFamily
                 font.pixelSize: root.fontSizeTitle
                 font.weight: Font.Medium
@@ -193,7 +193,7 @@ Item {
                                     Text {
                                         anchors.fill: parent
                                         verticalAlignment: Text.AlignVCenter
-                                        text: qsTr("Please enter security domain name")
+                                        text: qsTr("Please enter domain name")
                                         font.family: root.fontFamily
                                         font.pixelSize: root.fontSizeBody
                                         color: Theme.Colors.textSecondary
@@ -353,7 +353,7 @@ Item {
                                                 anchors.topMargin: 0  // Align with TextArea text position
                                                 verticalAlignment: Text.AlignTop
                                                 wrapMode: Text.WordWrap
-                                                text: qsTr("Please describe the security domain's purpose so other users can understand it.")
+                                                text: qsTr("Please describe the domain's purpose so other users can understand it.")
                                                 font.family: root.fontFamily
                                                 font.pixelSize: root.fontSizeBody
                                                 color: Theme.Colors.textSecondary
@@ -408,7 +408,7 @@ Item {
             PrimaryButton {
                 id: submitButton
                 anchors.centerIn: parent
-                text: root.isSubmitting ? qsTr("Creating...") : qsTr("Create Security Domain")
+                text: root.isSubmitting ? qsTr("Creating...") : qsTr("Create Domain")
                 enabled: root.isValid && !root.isSubmitting
                 onClicked: {
                     if (root.isValid && !root.isSubmitting && root.description.length <= 500) {

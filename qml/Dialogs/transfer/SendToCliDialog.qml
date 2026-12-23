@@ -287,7 +287,7 @@ BaseDialog {
             textFormat: Text.RichText
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: qsTr("The recipient needs to run the following command in the %1 to complete the file transfer.").arg("<span style='color:#0f4c81;font-weight:600;text-decoration:underline;'>" + qsTr("Security Domain Instance") + "</span>")
+            text: qsTr("The recipient needs to run the following command in the %1 to complete the file transfer.").arg("<span style='color:#0f4c81;font-weight:600;text-decoration:underline;'>" + qsTr("Domain Instance") + "</span>")
             font.pixelSize: Theme.Typography.small
             color: Theme.Colors.textCaption
         }
