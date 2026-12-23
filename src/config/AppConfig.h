@@ -273,6 +273,26 @@ class AppConfig : public QObject
     {
         return QLatin1String(AppCfg::CUSTOMER_SERVICE_TOKEN);
     }
+    // 持久化 Chatwoot 会话 token（cw_conversation），跨重启复用会话并避免重复触发
+    // Chatwoot 对无 cw_conversation 请求 /widget 的每小时 IP 限流。
+    Q_INVOKABLE QString customerServiceConversation() const
+    {
+        const QSettings settings;
+        return settings.value(QStringLiteral("customer_service/conversation")).toString().trimmed();
+    }
+    Q_INVOKABLE void setCustomerServiceConversation(const QString &conversation) const
+    {
+        QSettings settings;
+        const QString trimmed = conversation.trimmed();
+        if (trimmed.isEmpty())
+        {
+            settings.remove(QStringLiteral("customer_service/conversation"));
+        }
+        else
+        {
+            settings.setValue(QStringLiteral("customer_service/conversation"), trimmed);
+        }
+    }
 
     // 加密文件点对点传输的信令服务地址。为空时 QML 隐藏"发送到命令行客户端"入口。
     Q_INVOKABLE QString transferSignalUrl() const

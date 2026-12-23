@@ -48,14 +48,21 @@ Popup {
         }
     }
 
-    function buildHtml() {
+    function buildWidgetUrl() {
         var baseUrl = AppConfig.customerServiceUrl();
         var token = AppConfig.customerServiceToken();
-        return '<!DOCTYPE html><html><head>' + '<meta charset="utf-8">' + '<meta name="viewport" content="width=device-width,initial-scale=1">' + '<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;}</style>' + '</head><body>' + '<scr' + 'ipt>' + '(function(d,t){' + 'var B="' + baseUrl + '";' + 'var g=d.createElement(t),s=d.getElementsByTagName(t)[0];' + 'g.src=B+"/packs/js/sdk.js";g.defer=true;' + 's.parentNode.insertBefore(g,s);' + 'g.onload=function(){' + 'window.chatwootSDK.run({websiteToken:"' + token + '",baseUrl:B});' + 'window.addEventListener("chatwoot:ready",function(){' + 'window.$chatwoot.toggle("open");' + '});' + '};' + '})(document,"script");' + '<' + '/script>' + '</body></html>';
+        var conversation = AppConfig.customerServiceConversation();
+        var url = baseUrl + "/widget?website_token=" + encodeURIComponent(token);
+        if (conversation.length > 0)
+            url += "&cw_conversation=" + encodeURIComponent(conversation);
+        return url;
     }
 
     // Loading is driven by webViewLoader.onLoaded: the WebView only exists while
-    // the dialog is open (see the loader below).
+    // the dialog is open (see the loader below). We load Chatwoot's /widget URL
+    // directly instead of loadHtml() + sdk.js because QtWebView's WebView2
+    // backend ignores baseUrl (running under data:/about:blank where
+    // document.cookie throws SecurityError inside Chatwoot's sdk.js).
 
     // ── 背景：极轻轮廓阴影 + 清晰边框 ──────────────────────
     background: Item {
@@ -213,10 +220,22 @@ Popup {
             anchors.bottomMargin: 13  // 必须 >= radius(12)，让底边圆角区域完整露出
 
             active: root.visible
-            onLoaded: item.loadHtml(root.buildHtml(), AppConfig.customerServiceUrl())
+            onLoaded: item.url = root.buildWidgetUrl()
 
             sourceComponent: WebView {
                 httpUserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+                onLoadingChanged: function (loadRequest) {
+                    if (loadRequest.status === WebView.LoadSucceededStatus) {
+                        var currentUrl = url ? url.toString() : "";
+                        if (currentUrl.indexOf(AppConfig.customerServiceUrl()) === 0) {
+                            runJavaScript("window.authToken || ''", function (token) {
+                                if (typeof token === "string" && token.length > 0)
+                                    AppConfig.setCustomerServiceConversation(token);
+                            });
+                        }
+                    }
+                }
             }
         }
 
