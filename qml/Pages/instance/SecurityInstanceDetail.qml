@@ -311,7 +311,8 @@ Item {
                         exportDetailDialog.applyTime = rowData.applyTime || "";
                         exportDetailDialog.instanceName = root.instanceData.name || "";
                         exportDetailDialog.files = rowData.files || [];
-                        exportDetailDialog.reason = rowData.reason || "";
+                        exportDetailDialog.reason = rowData.applyReason || rowData.reason || "";
+                        exportDetailDialog.rejectReason = rowData.rejectReason || "";
                         exportDetailDialog.fileCode = rowData.fileCode || "";
                         exportDetailDialog.fileHash = rowData.fileHash || "";
                         exportDetailDialog.open();

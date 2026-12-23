@@ -458,7 +458,7 @@ Item {
             DsccBridge.auditRequest(_applyCode, _fileCode, true, _fileHash);
         }
 
-        onRejectClicked: {
+        onRejectClicked: function (rejectReason) {
             if (root.auditRequestPending)
                 return;
             var _applyCode = exportDetailDialog.exportId || "";
@@ -472,7 +472,7 @@ Item {
                 return;
             }
             root.auditRequestPending = true;
-            DsccBridge.auditRequest(_applyCode, _fileCode, false, "");
+            DsccBridge.auditRequest(_applyCode, _fileCode, false, rejectReason || "");
         }
     }
 
@@ -533,7 +533,7 @@ Item {
             DsccBridge.auditRequest(_applyCode, _fileCode, true, _fileHash);
         }
 
-        onRejectClicked: {
+        onRejectClicked: function (rejectReason) {
             if (root.auditRequestPending)
                 return;
             var _applyCode = appWhitelistDetailDialog.applyCode || "";
@@ -547,7 +547,7 @@ Item {
                 return;
             }
             root.auditRequestPending = true;
-            DsccBridge.auditRequest(_applyCode, _fileCode, false, "");
+            DsccBridge.auditRequest(_applyCode, _fileCode, false, rejectReason || "");
         }
     }
 
@@ -724,6 +724,8 @@ Item {
                         }
                     }
                     appWhitelistDetailDialog.appName = whlAppName || auditData.appName || qsTr("App Name");
+                    appWhitelistDetailDialog.applyReason = auditData.applyReason || auditData.reason || "";
+                    appWhitelistDetailDialog.rejectReason = auditData.rejectReason || "";
                     // 应用名与审批锚点 fileCode/fileHash 都由弹窗从主程序行取，
                     // 见 AppWhitelistDetailDialog.masterProcessIndex()。
                     appWhitelistDetailDialog.processes = whlProcs;
@@ -738,7 +740,8 @@ Item {
                     exportDetailDialog.applyTime = auditData.applyTime || "";
                     exportDetailDialog.instanceName = auditData.instanceName || "";
                     exportDetailDialog.files = auditData.files || [];
-                    exportDetailDialog.reason = auditData.reason || "";
+                    exportDetailDialog.reason = auditData.applyReason || auditData.reason || "";
+                    exportDetailDialog.rejectReason = auditData.rejectReason || "";
                     exportDetailDialog.fileCode = auditData.fileCode || "";
                     exportDetailDialog.fileHash = auditData.fileHash || "";
                     exportDetailDialog.open();

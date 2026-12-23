@@ -158,6 +158,22 @@
         <translation>暂无数据</translation>
     </message>
     <message>
+        <source>Application Reason</source>
+        <translation>申请原因</translation>
+    </message>
+    <message>
+        <source>Rejection Reason</source>
+        <translation>拒绝原因</translation>
+    </message>
+    <message>
+        <source>Rejection Reason (Optional)</source>
+        <translation>拒绝原因（可选）</translation>
+    </message>
+    <message>
+        <source>Optional: enter rejection reason (max 500 characters)</source>
+        <translation>选填：输入拒绝原因（最多500字符）</translation>
+    </message>
+    <message>
         <location line="+270"/>
         <source>Reject</source>
         <translation>拒绝</translation>
@@ -905,6 +921,18 @@
         <location line="+78"/>
         <source>Export Reason</source>
         <translation>导出原因</translation>
+    </message>
+    <message>
+        <source>Rejection Reason</source>
+        <translation>拒绝原因</translation>
+    </message>
+    <message>
+        <source>Rejection Reason (Optional)</source>
+        <translation>拒绝原因（可选）</translation>
+    </message>
+    <message>
+        <source>Optional: enter rejection reason (max 500 characters)</source>
+        <translation>选填：输入拒绝原因（最多500字符）</translation>
     </message>
     <message>
         <location line="+77"/>

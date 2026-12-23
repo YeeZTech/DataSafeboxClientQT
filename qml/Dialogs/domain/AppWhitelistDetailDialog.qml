@@ -21,6 +21,9 @@ BaseDialog {
     property string duration: ""                // 实例申请时长
     property string cost: ""                    // 实例费用
     property string appName: ""                 // 应用名称 label
+    property string applyReason: ""             // 申请原因
+    property string rejectReason: ""            // 拒绝原因
+    property string rejectInputText: ""         // 审批人输入的拒绝原因（可选）
     // 细粒度（带命令行）白名单才有：被授权的整条命令行与匹配模式。空串表示这是
     // 一条只按可执行文件路径授权的旧式申请。
     property string commandLine: ""
@@ -34,7 +37,7 @@ BaseDialog {
 
     // ── signals ──────────────────────────────────────────────────
     signal approveClicked
-    signal rejectClicked
+    signal rejectClicked(string rejectReason)
 
     readonly property var statusStyle: Theme.Colors.getStatusColor(status)
 
@@ -75,9 +78,13 @@ BaseDialog {
     }
 
     onSelectedProcessIndexChanged: syncSelectedProcess()
-    onOpened: syncSelectedProcess()
+    onOpened: {
+        rejectInputText = "";
+        syncSelectedProcess();
+    }
     onClosed: {
         loading = false;
+        rejectInputText = "";
     }
 
     // Hidden TextEdit used as clipboard helper
@@ -712,6 +719,197 @@ BaseDialog {
             }
         }
 
+        // ── Application reason (if present) ─────────────────────
+        Item {
+            width: parent.width
+            height: 12
+            visible: root.applyReason && root.applyReason.length > 0
+        }
+
+        Column {
+            width: parent.width
+            spacing: 6
+            visible: root.applyReason && root.applyReason.length > 0
+
+            SelectableText {
+                text: qsTr("Application Reason")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textCaption
+            }
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(40, Math.min(84, whitelistApplyReasonText.implicitHeight + 16))
+                radius: 6
+                color: "#F5F7FA"
+                border.width: 1
+                border.color: "#E3E8EF"
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    clip: true
+                    contentWidth: whitelistApplyReasonText.width
+                    contentHeight: whitelistApplyReasonText.contentHeight
+                    interactive: whitelistApplyReasonText.contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    SelectableText {
+                        id: whitelistApplyReasonText
+                        width: parent.width
+                        text: root.applyReason || ""
+                        font.pixelSize: Theme.Typography.body
+                        color: "#000000"
+                        wrapMode: TextEdit.Wrap
+                    }
+                }
+            }
+        }
+
+        // ── Rejection reason (if present) ───────────────────────
+        Item {
+            width: parent.width
+            height: 12
+            visible: root.rejectReason && root.rejectReason.length > 0
+        }
+
+        Column {
+            width: parent.width
+            spacing: 6
+            visible: root.rejectReason && root.rejectReason.length > 0
+
+            SelectableText {
+                text: qsTr("Rejection Reason")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textCaption
+            }
+
+            Rectangle {
+                width: parent.width
+                height: Math.max(40, Math.min(84, whitelistRejectReasonText.implicitHeight + 16))
+                radius: 6
+                color: "#F5F7FA"
+                border.width: 1
+                border.color: "#E3E8EF"
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    clip: true
+                    contentWidth: whitelistRejectReasonText.width
+                    contentHeight: whitelistRejectReasonText.contentHeight
+                    interactive: whitelistRejectReasonText.contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    SelectableText {
+                        id: whitelistRejectReasonText
+                        width: parent.width
+                        text: root.rejectReason || ""
+                        font.pixelSize: Theme.Typography.body
+                        color: "#000000"
+                        wrapMode: TextEdit.Wrap
+                    }
+                }
+            }
+        }
+
+        // ── Optional rejection reason input (only for 待审核) ────
+        Item {
+            width: parent.width
+            height: shouldShowActionButtons ? 12 : 0
+            visible: shouldShowActionButtons
+        }
+
+        Column {
+            width: parent.width
+            spacing: 6
+            visible: shouldShowActionButtons
+
+            Item {
+                width: parent.width
+                height: whitelistRejectInputLabel.implicitHeight
+
+                SelectableText {
+                    id: whitelistRejectInputLabel
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Rejection Reason (Optional)")
+                    font.pixelSize: Theme.Typography.body
+                    color: Theme.Colors.textCaption
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: whitelistRejectInputArea.text.length + "/500"
+                    font.pixelSize: Theme.Typography.small
+                    color: Theme.Colors.textCaption
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 72
+                radius: 8
+                color: whitelistRejectInputArea.activeFocus ? Theme.Colors.backgroundWhite : (whitelistRejectHoverArea.containsMouse ? "#e9eef6" : Theme.Colors.backgroundWhite)
+                border.color: Theme.Colors.borderField
+                border.width: 1
+
+                MouseArea {
+                    id: whitelistRejectHoverArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+
+                ScrollView {
+                    anchors.fill: parent
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                    TextArea {
+                        id: whitelistRejectInputArea
+                        width: parent.width
+                        wrapMode: TextEdit.Wrap
+                        placeholderText: qsTr("Optional: enter rejection reason (max 500 characters)")
+                        text: root.rejectInputText
+                        font.pixelSize: Theme.Typography.body
+                        color: Theme.Colors.textHeading
+                        selectByMouse: true
+                        selectionColor: Theme.Colors.accent
+                        selectedTextColor: Theme.Colors.textHeading
+                        padding: 0
+                        topPadding: 8
+                        bottomPadding: 8
+                        leftPadding: 12
+                        rightPadding: 12
+                        background: null
+                        onTextChanged: {
+                            if (text.length > 500) {
+                                var pos = cursorPosition;
+                                text = text.substring(0, 500);
+                                cursorPosition = Math.min(pos, 500);
+                            }
+                            if (root.rejectInputText !== text) {
+                                root.rejectInputText = text;
+                            }
+                        }
+                    }
+                }
+
+                InputContextMenu {
+                    anchors.fill: parent
+                    target: whitelistRejectInputArea
+                }
+            }
+        }
+
         // ── Action buttons (only for 待审核) ────────────────────
         Item {
             width: parent.width
@@ -733,7 +931,7 @@ BaseDialog {
                     text: qsTr("Reject")
                     accent: true
                     onClicked: {
-                        root.rejectClicked();
+                        root.rejectClicked(root.rejectInputText.trim());
                         root.close();
                     }
                 }

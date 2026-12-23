@@ -11,6 +11,8 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <algorithm>
+#include <type_traits>
+#include <utility>
 #ifndef Q_OS_WIN
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -42,6 +44,42 @@ QString timestampToIsoString(uint64_t timestamp)
     const QDateTime dateTime =
         timestamp > 100000000000ULL ? QDateTime::fromMSecsSinceEpoch(value) : QDateTime::fromSecsSinceEpoch(value);
     return dateTime.toString(Qt::ISODate);
+}
+
+template <typename T, typename = void> struct HasAuditApplyReason : std::false_type
+{
+};
+
+template <typename T>
+struct HasAuditApplyReason<T, std::void_t<decltype(std::declval<const T &>().apply_reason)>> : std::true_type
+{
+};
+
+template <typename T, typename = void> struct HasAuditRejectReason : std::false_type
+{
+};
+
+template <typename T>
+struct HasAuditRejectReason<T, std::void_t<decltype(std::declval<const T &>().reject_reason)>> : std::true_type
+{
+};
+
+template <typename T> QString auditApplyReasonOf(const T &audit)
+{
+    if constexpr (HasAuditApplyReason<T>::value)
+    {
+        return audit.apply_reason;
+    }
+    return QString();
+}
+
+template <typename T> QString auditRejectReasonOf(const T &audit)
+{
+    if constexpr (HasAuditRejectReason<T>::value)
+    {
+        return audit.reject_reason;
+    }
+    return QString();
 }
 
 QString logHash(const QString &value)
@@ -1685,6 +1723,30 @@ void DsccBridge::loadAudits(const QString &domainCode, int applyType)
         map.insert(QStringLiteral("applyTime"), createdAtStr);
         // 原始 epoch 毫秒，0 表示永久授权
         map.insert(QStringLiteral("expireAt"), quint64(audit.expire_at));
+
+        QString applyReason = auditApplyReasonOf(audit).trimmed();
+        QString rejectReason = auditRejectReasonOf(audit).trimmed();
+        if (applyReason.isEmpty() || rejectReason.isEmpty())
+        {
+            for (const dscc::AuditInfo &row : group)
+            {
+                if (applyReason.isEmpty())
+                {
+                    applyReason = auditApplyReasonOf(row).trimmed();
+                }
+                if (rejectReason.isEmpty())
+                {
+                    rejectReason = auditRejectReasonOf(row).trimmed();
+                }
+                if (!applyReason.isEmpty() && !rejectReason.isEmpty())
+                {
+                    break;
+                }
+            }
+        }
+        map.insert(QStringLiteral("applyReason"), applyReason);
+        map.insert(QStringLiteral("reason"), applyReason);
+        map.insert(QStringLiteral("rejectReason"), rejectReason);
 
         if (applyType == 1)
         {

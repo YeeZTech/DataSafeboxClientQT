@@ -20,6 +20,8 @@ BaseDialog {
     property string instanceName: ""
     property var files: []  // Array of file names
     property string reason: ""
+    property string rejectReason: ""
+    property string rejectInputText: ""
     property bool isCreator: false
     property bool allowApproveReject: true  // If true, show approve/reject buttons for pending status (from SecurityDomainDetail)
     // If false, always show close button (from SecurityInstanceDetail)
@@ -41,8 +43,15 @@ BaseDialog {
 
     // Signals
     signal approveClicked
-    signal rejectClicked
+    signal rejectClicked(string rejectReason)
     signal cancelClicked
+
+    onOpened: {
+        rejectInputText = "";
+    }
+    onClosed: {
+        rejectInputText = "";
+    }
 
     // Hidden TextEdit used as clipboard helper for copying fileHash
     TextEdit {
@@ -483,10 +492,161 @@ BaseDialog {
             }
         }
 
+        // Rejection reason display section (shown after rejection when recorded)
+        Item {
+            width: parent.width
+            height: 12
+            visible: root.rejectReason && root.rejectReason.length > 0
+        }
+
+        Column {
+            id: rejectReasonColumn
+            width: parent.width
+            spacing: 8
+            visible: root.rejectReason && root.rejectReason.length > 0
+
+            SelectableText {
+                text: qsTr("Rejection Reason")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textCaption
+                font.letterSpacing: -0.15
+            }
+
+            Rectangle {
+                width: parent.width
+                radius: 8
+                color: "transparent"
+                border.color: Theme.Colors.borderField
+                border.width: 1
+                height: Math.max(48, Math.min(reasonMaxContentHeight + 24, rejectReasonText.implicitHeight + 24))
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 13
+                    clip: true
+                    contentWidth: rejectReasonText.width
+                    contentHeight: rejectReasonText.contentHeight
+                    interactive: rejectReasonText.contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {
+                        id: rejectReasonScrollBar
+                        policy: ScrollBar.AsNeeded
+                        implicitWidth: 6
+                    }
+                    ScrollBar.horizontal: ScrollBar {
+                        policy: ScrollBar.AlwaysOff
+                    }
+
+                    SelectableText {
+                        id: rejectReasonText
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.rightMargin: rejectReasonScrollBar.visible ? rejectReasonScrollBar.width : 0
+                        text: root.rejectReason || ""
+                        font.pixelSize: reasonTextFontPixelSize
+                        color: "#000000"
+                        wrapMode: TextEdit.Wrap
+                    }
+                }
+            }
+        }
+
+        // Optional rejection reason input when pending review
+        Item {
+            width: parent.width
+            height: 16
+            visible: root.allowApproveReject && root.isCreator && root.status === "待审核"
+        }
+
+        Column {
+            width: parent.width
+            spacing: 6
+            visible: root.allowApproveReject && root.isCreator && root.status === "待审核"
+
+            Item {
+                width: parent.width
+                height: rejectInputLabel.implicitHeight
+
+                SelectableText {
+                    id: rejectInputLabel
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Rejection Reason (Optional)")
+                    font.pixelSize: Theme.Typography.body
+                    color: Theme.Colors.textCaption
+                    font.letterSpacing: -0.15
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: rejectReasonInputArea.text.length + "/500"
+                    font.pixelSize: Theme.Typography.small
+                    color: Theme.Colors.textCaption
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 72
+                radius: 8
+                color: rejectReasonInputArea.activeFocus ? Theme.Colors.backgroundWhite : (rejectReasonHoverArea.containsMouse ? "#e9eef6" : Theme.Colors.backgroundWhite)
+                border.color: Theme.Colors.borderField
+                border.width: 1
+
+                MouseArea {
+                    id: rejectReasonHoverArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+
+                ScrollView {
+                    anchors.fill: parent
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                    TextArea {
+                        id: rejectReasonInputArea
+                        width: parent.width
+                        wrapMode: TextEdit.Wrap
+                        placeholderText: qsTr("Optional: enter rejection reason (max 500 characters)")
+                        text: root.rejectInputText
+                        font.pixelSize: Theme.Typography.body
+                        color: Theme.Colors.textHeading
+                        selectByMouse: true
+                        selectionColor: Theme.Colors.accent
+                        selectedTextColor: Theme.Colors.textHeading
+                        padding: 0
+                        topPadding: 8
+                        bottomPadding: 8
+                        leftPadding: 12
+                        rightPadding: 12
+                        background: null
+                        onTextChanged: {
+                            if (text.length > 500) {
+                                var pos = cursorPosition;
+                                text = text.substring(0, 500);
+                                cursorPosition = Math.min(pos, 500);
+                            }
+                            if (root.rejectInputText !== text) {
+                                root.rejectInputText = text;
+                            }
+                        }
+                    }
+                }
+
+                InputContextMenu {
+                    anchors.fill: parent
+                    target: rejectReasonInputArea
+                }
+            }
+        }
+
         // Spacer between reason section and buttons
         Item {
             width: parent.width
-            height: 20
+            height: 16
             visible: root.allowApproveReject && root.isCreator && root.status === "待审核"
         }
         Item {
@@ -504,7 +664,7 @@ BaseDialog {
                     text: qsTr("Reject")
                     accent: true
                     onClicked: {
-                        root.rejectClicked();
+                        root.rejectClicked(root.rejectInputText.trim());
                         root.close();
                     }
                 }
