@@ -37,9 +37,15 @@ Card {
     // never collides with neighbours. The +30 covers CenteredTooltipText's own padding
     // (leftMargin 6 + rightMargin 6 + reserved CJK right-gap ~14 + slack).
     readonly property int colTime: Math.ceil(dateFm.advanceWidth("2026-05-27 14:58")) + 30
-    // File-size values are short ("7.16 kb"); keep this column just wide enough for the
-    // "File Size" header so the freed width goes to the cramped name columns.
-    readonly property int colSize: 62
+    // File-size column sized to fit typical 2-decimal values (e.g. "999.99 mb") and the
+    // "File Size" header so file sizes never collide with the adjacent Instance column.
+    readonly property int colSize: Math.ceil(Math.max(dateFm.advanceWidth("999.99 mb"), headerFm.advanceWidth(qsTr("File Size")))) + 28
+
+    FontMetrics {
+        id: headerFm
+        font.pixelSize: Theme.Typography.body
+        font.weight: Font.Medium
+    }
 
     FontMetrics {
         id: actionFm
@@ -346,8 +352,6 @@ Card {
                                     textColor: Theme.Colors.textLabel
                                     leftMargin: 6
                                     rightMargin: 6
-                                    beforeChars: 4
-                                    afterChars: 3
                                     boundsItem: card
                                 }
                             }

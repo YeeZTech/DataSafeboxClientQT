@@ -66,14 +66,16 @@ Item {
     readonly property real _availWidth: Math.max(0, width - leftMargin - rightMargin - _rightGap)
     readonly property bool _useFixedTruncate: beforeChars > 0 && afterChars > 0
     readonly property string _displayText: _useFixedTruncate ? _fixedMiddleTruncate(value, beforeChars, afterChars) : value
-    readonly property bool truncated: value.length > 0 && (_useFixedTruncate ? _charUnits(value) > beforeChars + afterChars : fm.advanceWidth(value) > _availWidth)
+    readonly property bool _fixedTruncated: _useFixedTruncate && _charUnits(value) > beforeChars + afterChars
+    readonly property bool _pixelOverflow: fm.advanceWidth(_displayText) > _availWidth
+    readonly property bool truncated: value.length > 0 && (_fixedTruncated || _pixelOverflow)
     readonly property bool showTooltip: hoverArea.containsMouse && truncated
 
     // 省略号在 root 坐标系中的 local X，用于 tooltip 三角对准
     readonly property real _ellipsisLocalX: {
         if (!truncated)
             return width * 0.5;
-        if (_useFixedTruncate) {
+        if (_fixedTruncated && !_pixelOverflow) {
             // 固定中间截断：计算 head（前 beforeChars 显示单位）的像素宽度
             var s = value;
             var w = 0, i = 0;
@@ -106,7 +108,7 @@ Item {
         font.pixelSize: root.textPixelSize
         font.weight: root.textWeight
         color: root.textColor
-        elide: root._useFixedTruncate ? Text.ElideNone : root.elide
+        elide: root.elide
         verticalAlignment: Text.AlignVCenter
     }
 
