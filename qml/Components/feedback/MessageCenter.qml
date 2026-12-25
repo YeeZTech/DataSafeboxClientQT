@@ -466,110 +466,40 @@ Item {
     }
 
     // Delete confirmation dialog
-    Popup {
+    BaseDialog {
         id: deleteConfirmDialog
-        width: 360
-        implicitHeight: deleteDialogContent.implicitHeight + 48
-        height: implicitHeight
-        modal: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        x: (parent ? (parent.width - width) / 2 : 0)
-        y: (parent ? (parent.height - height) / 2 : 0)
+        dialogWidth: 360
+        title: qsTr("Delete Message")
 
         property string targetMessageCode: ""
 
-        background: null
-        padding: 0
+        Column {
+            width: parent.width
+            spacing: 28
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 10
-            color: Theme.Colors.backgroundWhite
-            border.color: Qt.rgba(0, 0, 0, 0.1)
-            border.width: 1
+            Text {
+                width: parent.width
+                text: qsTr("Are you sure you want to delete this message?")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textLabel
+                wrapMode: Text.WordWrap
+            }
 
-            Column {
-                id: deleteDialogContent
-                anchors.left: parent.left
+            Row {
                 anchors.right: parent.right
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                anchors.top: parent.top
-                anchors.topMargin: 24
-                spacing: 0
+                spacing: 16
+                height: 36
 
-                Item {
-                    width: parent.width
-                    height: 24
-
-                    Text {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Delete Message")
-                        font.pixelSize: Theme.Typography.h2
-                        font.weight: Font.DemiBold
-                        color: Theme.Colors.textHeading
-                    }
-
-                    Rectangle {
-                        width: 24
-                        height: 24
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 12
-                        color: deleteCloseArea.containsMouse ? Theme.Colors.backgroundGray : "transparent"
-
-                        MouseArea {
-                            id: deleteCloseArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: deleteConfirmDialog.close()
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "×"
-                            font.pixelSize: Theme.Typography.h2
-                            color: deleteCloseArea.containsMouse ? Theme.Colors.primary : Theme.Colors.textLabel
-                        }
-                    }
+                SecondaryButton {
+                    text: qsTr("Cancel")
+                    onClicked: deleteConfirmDialog.close()
                 }
 
-                Item {
-                    width: parent.width
-                    height: 24
-                }
-
-                Text {
-                    width: parent.width
-                    text: qsTr("Are you sure you want to delete this message?")
-                    font.pixelSize: Theme.Typography.body
-                    color: Theme.Colors.textLabel
-                    wrapMode: Text.WordWrap
-                }
-
-                Item {
-                    width: parent.width
-                    height: 28
-                }
-
-                Row {
-                    anchors.right: parent.right
-                    spacing: 16
-                    height: 36
-
-                    SecondaryButton {
-                        text: qsTr("Cancel")
-                        onClicked: deleteConfirmDialog.close()
-                    }
-
-                    DangerButton {
-                        text: qsTr("Delete")
-                        onClicked: {
-                            DsccBridge.deleteMessage(deleteConfirmDialog.targetMessageCode);
-                            deleteConfirmDialog.close();
-                        }
+                DangerButton {
+                    text: qsTr("Delete")
+                    onClicked: {
+                        DsccBridge.deleteMessage(deleteConfirmDialog.targetMessageCode);
+                        deleteConfirmDialog.close();
                     }
                 }
             }

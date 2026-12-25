@@ -66,7 +66,7 @@ BaseDialog {
         // Footer buttons
         Row {
             anchors.right: parent.right
-            spacing: 8
+            spacing: 16
             height: 36
             SecondaryButton {
                 text: qsTr("Cancel")

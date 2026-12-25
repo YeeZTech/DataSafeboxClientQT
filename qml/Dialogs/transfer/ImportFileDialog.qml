@@ -146,51 +146,10 @@ BaseDialog {
                 spacing: 8
 
                 // Cancel button
-                Rectangle {
+                SecondaryButton {
                     width: 128
-                    height: 36
-                    radius: 8
-                    color: {
-                        if (cancelArea.pressed)
-                            return "#bedbff";
-                        if (cancelArea.containsMouse)
-                            return "#e8f8ff";
-                        return "white";
-                    }
-                    border.width: 1
-                    border.color: {
-                        if (cancelArea.pressed)
-                            return "#add3e6";
-                        if (cancelArea.containsMouse)
-                            return "#79aecd";
-                        return Theme.Colors.borderField;
-                    }
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: 150
-                        }
-                    }
-                    Behavior on border.color {
-                        ColorAnimation {
-                            duration: 150
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("Cancel")
-                        font.pixelSize: Theme.Typography.body
-                        font.weight: Font.Medium
-                        color: Theme.Colors.textLabel
-                    }
-
-                    MouseArea {
-                        id: cancelArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.close()
-                    }
+                    text: qsTr("Cancel")
+                    onClicked: root.close()
                 }
 
                 // Import button

@@ -1049,7 +1049,7 @@ ApplicationWindow {
 
             Row {
                 anchors.right: parent.right
-                spacing: 8
+                spacing: 16
 
                 SecondaryButton {
                     text: qsTr("Cancel")

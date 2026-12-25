@@ -20,8 +20,8 @@ Rectangle {
     property int fontWeight: buttonStyle === "primary" ? Font.Normal : Font.Medium
     property url iconSource: ""
     property int iconSize: 16
-    // Secondary buttons only: use the blue "accent" hover/pressed variant
-    property bool accent: false
+    // Secondary buttons only: use the blue "accent" hover/pressed variant (default on)
+    property bool accent: true
     // Secondary buttons only: blue (primary-colored) outline + text at rest, with the
     // accent hover/pressed fills (e.g. the "How to Instantiate Security Domain?" header button)
     property bool primaryOutline: false
