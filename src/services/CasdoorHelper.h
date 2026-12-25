@@ -1,7 +1,8 @@
-﻿#ifndef CASDOORHELPER_H
+#ifndef CASDOORHELPER_H
 #define CASDOORHELPER_H
 
 #include "AppConfig.h"
+#include "SessionStore.h"
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -20,6 +21,8 @@ class CasdoorHelper : public QObject
     const QString endpoint = QLatin1String(AppCfg::currentProfile().casdoorEndpoint);
     const QString clientId = QLatin1String(AppCfg::currentProfile().casdoorClientId);
 
+    void setSessionFilePath(const QString &filePath);
+
     Q_INVOKABLE QString getSigninUrl();
     Q_INVOKABLE QString getRedirectUri() const
     {
@@ -34,12 +37,15 @@ class CasdoorHelper : public QObject
         return endpoint;
     }
     Q_INVOKABLE void handleAuthCode(const QString &code, const QString &state = QString());
+    Q_INVOKABLE bool tryRestoreSession();
+    Q_INVOKABLE void checkSessionExpiry();
     Q_INVOKABLE void searchUser(const QString &username);
     Q_INVOKABLE void logout();
 
   signals:
     void loginSuccess(const QVariantMap &user);
     void loginFailed(const QString &errorMessage);
+    void sessionExpired(const QString &reason);
     void logoutCompleted();
     void logoutFailed(const QString &errorMessage);
     void userSearchCompleted(const QVariantMap &userInfo);
@@ -47,18 +53,23 @@ class CasdoorHelper : public QObject
 
   private slots:
     void onLoginWatchdogTimeout();
+    void onSessionExpiryTimeout();
 
   private:
     const QString redirectUri = QLatin1String(AppCfg::currentProfile().casdoorRedirectUri);
 
+    QString m_sessionFilePath;
     QString m_oauthState;
     QString m_currentToken;
     QString m_currentIdToken;
+    QString m_currentRefreshToken;
     QString m_sessionToken;
     QString m_sessionOwner;
+    quint64 m_sessionGeneration = 0;
     bool m_authCodeExchangeInFlight = false;
     QString m_inFlightAuthCode;
     QTimer m_loginWatchdog;
+    QTimer m_sessionExpiryTimer;
 
     QNetworkAccessManager *m_network;
 
@@ -66,6 +77,10 @@ class CasdoorHelper : public QObject
     void callBackendLogin(const QString &code, const QString &state);
     void onBackendLoginFinished(const QByteArray &body, const QString &netError);
     void fetchCasdoorUserInfo(const QString &accessToken);
+    void completeSessionLogin(const PersistedSession &session, bool persist);
+    void validateRestoredSession(const QString &accessToken, quint64 generation);
+    void scheduleExpiryCheck();
+    void expireActiveSession(const QString &reason);
     void performLocalCleanup();
 };
 

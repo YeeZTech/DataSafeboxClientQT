@@ -626,6 +626,8 @@ int main(int argc, char *argv[])
 
     // Register CasdoorHelper
     CasdoorHelper *casdoorHelper = CasdoorHelper::instance();
+    casdoorHelper->setSessionFilePath(
+        QDir(pathManager->featureDataDir(QStringLiteral("auth"))).filePath(QStringLiteral("session.dat")));
     engine.rootContext()->setContextProperty("CasdoorHelper", casdoorHelper);
 
     // Register UpdateManager
@@ -722,6 +724,11 @@ int main(int argc, char *argv[])
     QObject::connect(casdoorHelper, &CasdoorHelper::logoutFailed, [](const QString &errorMessage) {
         SentryBridge::addBreadcrumb(QStringLiteral("auth"), QStringLiteral("warning"),
                                     QStringLiteral("logout failed: %1").arg(errorMessage));
+    });
+    QObject::connect(casdoorHelper, &CasdoorHelper::sessionExpired, [](const QString &reason) {
+        SentryBridge::addBreadcrumb(QStringLiteral("auth"), QStringLiteral("info"),
+                                    QStringLiteral("session expired: %1").arg(reason));
+        SentryBridge::clearUser();
     });
 
     QObject::connect(dsccBridge, &DsccBridge::encryptFileStarted,

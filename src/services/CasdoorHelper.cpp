@@ -12,23 +12,21 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
+#include <algorithm>
+
+namespace
+{
+// On startup, treat tokens expiring within this margin as already expired so
+// the user isn't dropped straight back to login moments after opening the app.
+constexpr qint64 kStartupExpiryMarginSecs = 60;
+// Cap each QTimer wait chunk to 12h so long-lived JWTs (>24.8 days) never
+// overflow 32-bit int milliseconds and wake-from-sleep is handled cleanly.
+constexpr qint64 kMaxExpiryCheckChunkMs = 12LL * 60 * 60 * 1000;
+} // namespace
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-static QVariantMap parseJwtClaims(const QString &token)
-{
-    const QStringList parts = token.split('.');
-    if (parts.size() < 2)
-        return {};
-    const QByteArray payload =
-        QByteArray::fromBase64(parts.at(1).toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-    const QJsonDocument doc = QJsonDocument::fromJson(payload);
-    if (!doc.isObject())
-        return {};
-    return doc.object().toVariantMap();
-}
 
 static QString stripUrlQuery(const QString &text)
 {
@@ -80,6 +78,14 @@ CasdoorHelper::CasdoorHelper(QObject *parent) : QObject(parent), m_network(new Q
 {
     m_loginWatchdog.setSingleShot(true);
     connect(&m_loginWatchdog, &QTimer::timeout, this, &CasdoorHelper::onLoginWatchdogTimeout);
+
+    m_sessionExpiryTimer.setSingleShot(true);
+    connect(&m_sessionExpiryTimer, &QTimer::timeout, this, &CasdoorHelper::onSessionExpiryTimeout);
+}
+
+void CasdoorHelper::setSessionFilePath(const QString &filePath)
+{
+    m_sessionFilePath = filePath;
 }
 
 void CasdoorHelper::clearAuthExchangeState()
@@ -165,6 +171,7 @@ void CasdoorHelper::callBackendLogin(const QString &code, const QString &state)
             clearAuthExchangeState();
             m_currentToken.clear();
             m_currentIdToken.clear();
+            m_currentRefreshToken.clear();
             emit loginFailed(friendlyError(reply->errorString()));
             return;
         }
@@ -181,6 +188,7 @@ void CasdoorHelper::onBackendLoginFinished(const QByteArray &body, const QString
         clearAuthExchangeState();
         m_currentToken.clear();
         m_currentIdToken.clear();
+        m_currentRefreshToken.clear();
         emit loginFailed(msg);
     };
 
@@ -217,6 +225,9 @@ void CasdoorHelper::onBackendLoginFinished(const QByteArray &body, const QString
     m_currentIdToken = data.value("idToken").toString();
     if (m_currentIdToken.isEmpty())
         m_currentIdToken = data.value("id_token").toString();
+    m_currentRefreshToken = data.value("refreshToken").toString();
+    if (m_currentRefreshToken.isEmpty())
+        m_currentRefreshToken = data.value("refresh_token").toString();
 
     if (m_currentToken.isEmpty())
     {
@@ -225,7 +236,7 @@ void CasdoorHelper::onBackendLoginFinished(const QByteArray &body, const QString
     }
 
     // Parse JWT claims — no extra network call if all fields present
-    const QVariantMap jwt = parseJwtClaims(m_currentToken);
+    const QVariantMap jwt = SessionStore::parseJwtClaims(m_currentToken);
 
     QString userName = jwt.value("name").toString();
     if (userName.isEmpty())
@@ -246,23 +257,26 @@ void CasdoorHelper::onBackendLoginFinished(const QByteArray &body, const QString
 
     if (!userName.isEmpty() && !authUserId.isEmpty() && !owner.isEmpty())
     {
-        m_sessionToken = m_currentToken;
-        m_sessionOwner = owner;
-
-        QVariantMap user;
-        user["token"] = m_currentToken;
-        user["idToken"] = m_currentIdToken;
-        user["userName"] = userName;
-        user["authUserId"] = authUserId;
-        user["displayName"] = jwt.value("displayName").toString();
-        user["avatar"] = jwt.value("avatar").toString();
-        user["phone"] = jwt.value("phone").toString();
-        user["email"] = jwt.value("email").toString();
+        PersistedSession session;
+        session.authUserId = authUserId;
+        session.userName = userName;
+        session.displayName = jwt.value("displayName").toString();
+        session.avatar = jwt.value("avatar").toString();
+        session.phone = jwt.value("phone").toString();
+        session.email = jwt.value("email").toString();
+        session.owner = owner;
+        session.token = m_currentToken;
+        session.idToken = m_currentIdToken;
+        session.refreshToken = m_currentRefreshToken;
+        session.serverUrl = QLatin1String(AppCfg::currentProfile().apiBaseUrl);
+        session.casdoorEndpoint = endpoint;
+        session.savedAt = QDateTime::currentSecsSinceEpoch();
 
         m_currentToken.clear();
         m_currentIdToken.clear();
+        m_currentRefreshToken.clear();
         clearAuthExchangeState();
-        emit loginSuccess(user);
+        completeSessionLogin(session, true);
         return;
     }
 
@@ -278,6 +292,8 @@ void CasdoorHelper::fetchCasdoorUserInfo(const QString &accessToken)
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("Accept", "application/json");
     req.setRawHeader("Authorization", ("Bearer " + accessToken).toUtf8());
+    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     req.setTransferTimeout(10000);
 
     QNetworkReply *reply = m_network->get(req);
@@ -290,6 +306,7 @@ void CasdoorHelper::fetchCasdoorUserInfo(const QString &accessToken)
             clearAuthExchangeState();
             m_currentToken.clear();
             m_currentIdToken.clear();
+            m_currentRefreshToken.clear();
             emit loginFailed(msg);
         };
 
@@ -329,24 +346,212 @@ void CasdoorHelper::fetchCasdoorUserInfo(const QString &accessToken)
             return;
         }
 
-        m_sessionToken = m_currentToken;
-        m_sessionOwner = owner;
-
-        QVariantMap user;
-        user["token"] = m_currentToken;
-        user["idToken"] = m_currentIdToken;
-        user["userName"] = name;
-        user["authUserId"] = userId;
-        user["displayName"] = dataObj.value("displayName").toString();
-        user["avatar"] = dataObj.value("avatar").toString();
-        user["phone"] = dataObj.value("phone").toString();
-        user["email"] = dataObj.value("email").toString();
+        PersistedSession session;
+        session.authUserId = userId;
+        session.userName = name;
+        session.displayName = dataObj.value("displayName").toString();
+        session.avatar = dataObj.value("avatar").toString();
+        session.phone = dataObj.value("phone").toString();
+        session.email = dataObj.value("email").toString();
+        session.owner = owner;
+        session.token = m_currentToken;
+        session.idToken = m_currentIdToken;
+        session.refreshToken = m_currentRefreshToken;
+        session.serverUrl = QLatin1String(AppCfg::currentProfile().apiBaseUrl);
+        session.casdoorEndpoint = endpoint;
+        session.savedAt = QDateTime::currentSecsSinceEpoch();
 
         m_currentToken.clear();
         m_currentIdToken.clear();
+        m_currentRefreshToken.clear();
         clearAuthExchangeState();
-        emit loginSuccess(user);
+        completeSessionLogin(session, true);
     });
+}
+
+void CasdoorHelper::completeSessionLogin(const PersistedSession &session, bool persist)
+{
+    ++m_sessionGeneration;
+    m_sessionToken = session.token;
+    m_sessionOwner = session.owner;
+
+    if (persist && !m_sessionFilePath.isEmpty())
+    {
+        QString saveErr;
+        if (!SessionStore::save(m_sessionFilePath, session, &saveErr))
+        {
+            qWarning().noquote() << QStringLiteral("[CasdoorHelper] Failed to persist session: %1").arg(saveErr);
+        }
+    }
+
+    scheduleExpiryCheck();
+    emit loginSuccess(session.toUserMap());
+}
+
+bool CasdoorHelper::tryRestoreSession()
+{
+    if (m_sessionFilePath.isEmpty())
+    {
+        return false;
+    }
+
+    QString reason;
+    const QString expectedServerUrl = QLatin1String(AppCfg::currentProfile().apiBaseUrl);
+    const std::optional<PersistedSession> loaded =
+        SessionStore::load(m_sessionFilePath, expectedServerUrl, endpoint, &reason);
+    if (!loaded.has_value())
+    {
+        if (reason != QLatin1String("not_found"))
+        {
+            qWarning().noquote()
+                << QStringLiteral("[CasdoorHelper] Discarding unusable persisted session: reason=%1").arg(reason);
+            SessionStore::clear(m_sessionFilePath);
+        }
+        return false;
+    }
+
+    if (SessionStore::isJwtExpired(loaded->token, kStartupExpiryMarginSecs))
+    {
+        qInfo().noquote() << QStringLiteral("[CasdoorHelper] Persisted session expired locally for user=\"%1\"")
+                                 .arg(loaded->userName);
+        SessionStore::clear(m_sessionFilePath);
+        return false;
+    }
+
+    qInfo().noquote()
+        << QStringLiteral("[CasdoorHelper] Restoring persisted session for user=\"%1\"").arg(loaded->userName);
+    completeSessionLogin(*loaded, false);
+    validateRestoredSession(loaded->token, m_sessionGeneration);
+    return true;
+}
+
+void CasdoorHelper::validateRestoredSession(const QString &accessToken, quint64 generation)
+{
+    QUrl url(endpoint + "/api/get-account");
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("Authorization", ("Bearer " + accessToken).toUtf8());
+    // Prevent QNetworkAccessManager's cookie jar from masking an invalid Bearer token.
+    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    req.setTransferTimeout(10000);
+
+    QNetworkReply *reply = m_network->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        reply->deleteLater();
+        if (generation != m_sessionGeneration || m_sessionToken.isEmpty())
+        {
+            return;
+        }
+
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (httpStatus == 401 || httpStatus == 403)
+        {
+            qWarning().noquote() << QStringLiteral(
+                                        "[CasdoorHelper] Restored session rejected by server (httpStatus=%1)")
+                                        .arg(httpStatus);
+            expireActiveSession(tr("Session expired, please log in again"));
+            return;
+        }
+
+        if (reply->error() != QNetworkReply::NoError)
+        {
+            // Keep the restored session on transient network/5xx errors so offline startup still works.
+            qWarning().noquote()
+                << QStringLiteral(
+                       "[CasdoorHelper] Background session validation skipped (networkError=%1 httpStatus=%2)")
+                       .arg(static_cast<int>(reply->error()))
+                       .arg(httpStatus);
+            return;
+        }
+
+        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        if (!doc.isObject())
+        {
+            return;
+        }
+        const QJsonObject root = doc.object();
+        const QString status = root.value(QStringLiteral("status")).toString().toLower();
+        if (status == QLatin1String("error"))
+        {
+            const QString msg = stripUrlQuery(root.value(QStringLiteral("msg")).toString());
+            qWarning().noquote() << QStringLiteral("[CasdoorHelper] Restored session rejected by Casdoor: %1").arg(msg);
+            expireActiveSession(tr("Session expired, please log in again"));
+            return;
+        }
+        if (status == QLatin1String("ok"))
+        {
+            qInfo().noquote() << QStringLiteral("[CasdoorHelper] Restored session validated by server");
+        }
+    });
+}
+
+void CasdoorHelper::scheduleExpiryCheck()
+{
+    m_sessionExpiryTimer.stop();
+    if (m_sessionToken.isEmpty())
+    {
+        return;
+    }
+
+    const qint64 exp = SessionStore::jwtExpirationEpochSecs(m_sessionToken);
+    if (exp <= 0)
+    {
+        return;
+    }
+
+    const qint64 remainingSecs = exp - QDateTime::currentSecsSinceEpoch();
+    if (remainingSecs <= 0)
+    {
+        m_sessionExpiryTimer.start(0);
+        return;
+    }
+
+    const qint64 delayMs = std::min<qint64>(remainingSecs * 1000, kMaxExpiryCheckChunkMs);
+    m_sessionExpiryTimer.start(static_cast<int>(delayMs));
+}
+
+void CasdoorHelper::checkSessionExpiry()
+{
+    if (m_sessionToken.isEmpty())
+    {
+        return;
+    }
+    if (SessionStore::isJwtExpired(m_sessionToken, 0))
+    {
+        expireActiveSession(tr("Session expired, please log in again"));
+    }
+}
+
+void CasdoorHelper::onSessionExpiryTimeout()
+{
+    if (m_sessionToken.isEmpty())
+    {
+        return;
+    }
+    if (SessionStore::isJwtExpired(m_sessionToken, 0))
+    {
+        expireActiveSession(tr("Session expired, please log in again"));
+    }
+    else
+    {
+        scheduleExpiryCheck();
+    }
+}
+
+void CasdoorHelper::expireActiveSession(const QString &reason)
+{
+    if (m_sessionToken.isEmpty())
+    {
+        return;
+    }
+    ++m_sessionGeneration;
+    clearAuthExchangeState();
+    SessionStore::clear(m_sessionFilePath);
+    performLocalCleanup();
+    emit sessionExpired(reason);
 }
 
 void CasdoorHelper::onLoginWatchdogTimeout()
@@ -356,6 +561,7 @@ void CasdoorHelper::onLoginWatchdogTimeout()
     clearAuthExchangeState();
     m_currentToken.clear();
     m_currentIdToken.clear();
+    m_currentRefreshToken.clear();
     emit loginFailed(tr("Login timed out, please try again"));
 }
 
@@ -443,16 +649,20 @@ void CasdoorHelper::searchUser(const QString &username)
 
 void CasdoorHelper::performLocalCleanup()
 {
+    m_sessionExpiryTimer.stop();
     m_oauthState.clear();
     m_currentToken.clear();
     m_currentIdToken.clear();
+    m_currentRefreshToken.clear();
     m_sessionToken.clear();
     m_sessionOwner.clear();
 }
 
 void CasdoorHelper::logout()
 {
+    ++m_sessionGeneration;
     clearAuthExchangeState();
+    SessionStore::clear(m_sessionFilePath);
     performLocalCleanup();
     emit logoutCompleted();
 }

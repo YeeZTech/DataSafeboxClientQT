@@ -31,6 +31,7 @@ ApplicationWindow {
     property var currentUser: null
     property bool isLoggedIn: currentUser !== null
     property bool logoutInProgress: false
+    property bool suppressNextServerSelectDialog: false
 
     // State to control which page is shown (within main app)
     property string currentPage: "home"  // "home", "createSecurityDomain", "securityDomainDetail", "instantiateForm", or "securityInstanceDetail"
@@ -121,8 +122,9 @@ ApplicationWindow {
             if (dataManager && dataManager.currentUser !== undefined) {
                 dataManager.currentUser = window.currentUser;
             }
-            // authPage 初始值为 "login" 时 onAuthPageChanged 不会触发，手动启动登录流程
-            if (window.authPage === "login") {
+            // 若本地存在未过期的已登录会话则直接免登录进入主界面（后台静默校验服务端有效性）；
+            // 否则按原流程拉起登录页。
+            if (window.authPage === "login" && !CasdoorHelper.tryRestoreSession()) {
                 window.startCasdoorLoginFlow();
                 // 切换服务器后的重启带 --server-switched 标记，首次进入不再重复弹窗
                 if (!AppConfig.startedAfterServerSwitch()) {
@@ -198,7 +200,7 @@ ApplicationWindow {
             dataManager.currentUser = user;
         }
         // 向 DSCC 业务层传递登录用户凭证
-        DsccBridge.setCurrentUser(user.authUserId || "", user.userName || "", user.token || "", "");
+        DsccBridge.setCurrentUser(user.authUserId || "", user.userName || "", user.token || "", user.refreshToken || "");
         window.resetDsccUserState();
         DsccBridge.loadDomainList();
         // 登录后立即拉取未读消息数, 使红点在进入消息页之前即可显示
@@ -251,19 +253,26 @@ ApplicationWindow {
 
     onAuthPageChanged: {
         if (window.authPage === "login") {
+            var skipServerSelect = window.suppressNextServerSelectDialog;
+            window.suppressNextServerSelectDialog = false;
             Qt.callLater(function () {
                 window.startCasdoorLoginFlow();
-                window.openServerSelectDialog();
+                if (!skipServerSelect) {
+                    window.openServerSelectDialog();
+                }
             });
         }
     }
 
     // 充值只能在浏览器里完成，而欠费状态客户端只在登录时查过一次，所以窗口重新拿到
-    // 焦点时必须重查，否则充完钱横幅还一直挂着。只在横幅亮着时查，正常账户不会因为
-    // 来回切窗口产生额外请求。
+    // 焦点时必须重查，否则充完钱横幅还一直挂着。同时在休眠唤醒/切回窗口时检查本地
+    // JWT 是否已到期。
     onActiveChanged: {
-        if (window.active && window.isLoggedIn && (window.isAccountArrears || window.isAccountPaused)) {
-            ArrearsManager.getArrearsOverview(window.currentUser.token || "");
+        if (window.active && window.isLoggedIn) {
+            CasdoorHelper.checkSessionExpiry();
+            if (window.isLoggedIn && (window.isAccountArrears || window.isAccountPaused)) {
+                ArrearsManager.getArrearsOverview(window.currentUser.token || "");
+            }
         }
     }
 
@@ -312,6 +321,26 @@ ApplicationWindow {
         function onLogoutFailed(errorMessage) {
             console.warn("[main] Casdoor server logout failed:", errorMessage);
         // finishLogout is called by logoutCompleted which fires after logoutFailed
+        }
+
+        function onSessionExpired(reason) {
+            if (!window.isLoggedIn || window.logoutInProgress)
+                return;
+            casdoorRetryTimer.stop();
+            window.loginRetryCount = 0;
+            window.showLoginError = false;
+            window.loginErrorMessage = "";
+            if (customerServiceDialog.opened)
+                customerServiceDialog.close();
+            if (feedbackDialog.opened)
+                feedbackDialog.close();
+            if (arrearsAlertPopup.opened)
+                arrearsAlertPopup.close();
+            if (casdoorLoginWebView && casdoorLoginWebView.clearState)
+                casdoorLoginWebView.clearState();
+            window.suppressNextServerSelectDialog = true;
+            window.finishLogout();
+            window.showError(reason || qsTr("Session expired, please log in again"));
         }
     }
 

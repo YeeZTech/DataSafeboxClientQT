@@ -89,6 +89,7 @@ SOURCES += \
     src/core/PathManager.cpp \
     src/core/LanguageManager.cpp \
     src/services/CasdoorHelper.cpp \
+    src/services/SessionStore.cpp \
     src/services/UpdateManager.cpp \
     src/services/SentryBridge.cpp \
     src/services/ArrearsManager.cpp \
@@ -102,6 +103,7 @@ HEADERS += \
     src/core/PathManager.h \
     src/core/LanguageManager.h \
     src/services/CasdoorHelper.h \
+    src/services/SessionStore.h \
     src/services/UpdateManager.h \
     src/services/SentryBridge.h \
     src/services/ArrearsManager.h \
@@ -199,8 +201,9 @@ LIBS        += -L"$$SENTRY_ROOT_DIR/lib" -lsentry
 linux: LIBS += -lcurl
 # GetProcessMemoryInfo（SentryBridge 采集进程内存写入 Sentry app 上下文）来自 psapi；
 # SingleApplication 查询当前进程用户 SID 使用 advapi32；
-# WindowFocusHelper 恢复 Win32 键盘焦点使用 user32。
-win32: LIBS += -lpsapi -ladvapi32 -luser32
+# WindowFocusHelper 恢复 Win32 键盘焦点使用 user32；
+# SessionStore 本地会话加密使用 DPAPI（crypt32）。
+win32: LIBS += -lpsapi -ladvapi32 -luser32 -lcrypt32
 
 # 运行时依赖：
 #   Windows: sentry.dll + crashpad_handler.exe 需放入输出目录

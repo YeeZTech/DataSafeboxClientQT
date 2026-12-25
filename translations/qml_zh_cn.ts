@@ -293,6 +293,10 @@
         <source>Search result missing required fields, please contact admin</source>
         <translation>查询结果缺少必填字段，请联系管理员</translation>
     </message>
+    <message>
+        <source>Session expired, please log in again</source>
+        <translation>登录已过期，请重新登录</translation>
+    </message>
 </context>
 <context>
     <name>CasdoorWebView</name>
@@ -2537,6 +2541,10 @@ Location: %1</source>
     <message>
         <source>Feedback submitted, thank you for your feedback!</source>
         <translation>反馈已提交，感谢您的反馈！</translation>
+    </message>
+    <message>
+        <source>Session expired, please log in again</source>
+        <translation>登录已过期，请重新登录</translation>
     </message>
 </context>
 <context>
