@@ -3029,8 +3029,8 @@ Location: %1</source>
         <translation>提交失败，请稍后重试</translation>
     </message>
     <message>
-        <source>&lt;b&gt;Clicking Submit&lt;/b&gt; authorizes DataSafeBox to view your operation logs</source>
-        <translation>&lt;b&gt;点击提交&lt;/b&gt;意味着授权数据安全柜查看您的操作日志</translation>
+        <source>&lt;b&gt;Clicking Submit&lt;/b&gt; authorizes uploading your operation logs</source>
+        <translation>&lt;b&gt;点击提交&lt;/b&gt;意味着授权上传您的操作日志</translation>
     </message>
     <message>
         <source>Description:</source>

@@ -375,7 +375,6 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        userMenu.visible = false;
                         Qt.openUrlExternally(AppConfig.userCenterUrl());
                         root.minimizeWindowRequested();
                     }
@@ -414,10 +413,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        userMenu.visible = false;
-                        Qt.openUrlExternally(AppConfig.walletUrl());
-                    }
+                    onClicked: Qt.openUrlExternally(AppConfig.walletUrl())
                 }
             }
 
@@ -500,10 +496,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        userMenu.visible = false;
-                        root.pageRequested("settings");
-                    }
+                    onClicked: root.pageRequested("settings")
                 }
             }
 
@@ -539,10 +532,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        userMenu.visible = false;
-                        Qt.openUrlExternally(AppConfig.helpDocsUrl());
-                    }
+                    onClicked: Qt.openUrlExternally(AppConfig.helpDocsUrl())
                 }
             }
 
@@ -580,10 +570,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        userMenu.visible = false;
-                        root.feedbackRequested();
-                    }
+                    onClicked: root.feedbackRequested()
                 }
             }
 
@@ -621,10 +608,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        userMenu.visible = false;
-                        root.pageRequested("about");
-                    }
+                    onClicked: root.pageRequested("about")
                 }
             }
 

@@ -610,8 +610,14 @@ ApplicationWindow {
             hasUpdateNotification: window.hasUpdateNotification
             unreadMessageCount: window.unreadMessageCount
 
-            onCreateDomainRequested: window.currentPage = "createSecurityDomain"
+            onCreateDomainRequested: {
+                if (feedbackDialog.opened && !feedbackDialog.submitting)
+                    feedbackDialog.close();
+                window.currentPage = "createSecurityDomain";
+            }
             onDomainSelected: function (domainCode, pubKey, name) {
+                if (feedbackDialog.opened && !feedbackDialog.submitting)
+                    feedbackDialog.close();
                 window.switchToSecurityDomain(domainCode, pubKey, name);
             }
             onRefreshDomainsRequested: {
@@ -622,6 +628,8 @@ ApplicationWindow {
                 DsccBridge.refresh();
             }
             onPageRequested: function (page) {
+                if (feedbackDialog.opened && !feedbackDialog.submitting)
+                    feedbackDialog.close();
                 window.currentPage = page;
             }
             onFeedbackRequested: feedbackDialog.open()
@@ -886,6 +894,30 @@ ApplicationWindow {
                 }
             }
 
+            // 问题反馈弹窗（收集问题描述与本地日志并上报至 Sentry User Feedback）
+            // 挂在 mainContentArea 下居中显示，并仅遮罩右侧主区域，保持左侧边栏可操作。
+            FeedbackDialog {
+                id: feedbackDialog
+                parent: mainContentArea
+                onSubmitted: window.showArchiveToast(qsTr("Feedback submitted, thank you for your feedback!"))
+            }
+
+            Rectangle {
+                id: feedbackDialogBackdrop
+                anchors.fill: parent
+                z: 50
+                color: Qt.rgba(0, 0, 0, 0.5)
+                visible: feedbackDialog.opened
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        if (!feedbackDialog.submitting)
+                            feedbackDialog.close();
+                    }
+                }
+            }
+
             // 未读消息计数器驱动：监听 MessageCenter 的三种事件
             Connections {
                 target: messageCenter
@@ -984,13 +1016,6 @@ ApplicationWindow {
         onClosed: Qt.callLater(function () {
             WindowFocusHelper.restoreFocus();
         })
-    }
-
-    // 问题反馈弹窗（收集问题描述与本地日志并上报至 Sentry User Feedback）
-    FeedbackDialog {
-        id: feedbackDialog
-        parent: Overlay.overlay
-        onSubmitted: window.showArchiveToast(qsTr("Feedback submitted, thank you for your feedback!"))
     }
 
     // Mandatory (force) update dialog. Parented to the overlay so it covers the

@@ -7,9 +7,13 @@ BaseDialog {
     id: root
     dialogWidth: 500
     title: qsTr("Feedback")
+    modal: false
+    dim: false
     focus: true
     showCloseButton: !root.submitting
-    closePolicy: root.submitting ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    // Outside-click dismissal within the main content area is handled by the
+    // scoped backdrop in main.qml so the left sidebar stays directly interactive.
+    closePolicy: root.submitting ? Popup.NoAutoClose : Popup.CloseOnEscape
 
     property bool submitting: false
     property string errorMessage: ""
@@ -79,7 +83,7 @@ BaseDialog {
                     width: noticeRow.width - noticeIcon.width - noticeRow.spacing
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.RichText
-                    text: qsTr("<b>Clicking Submit</b> authorizes DataSafeBox to view your operation logs")
+                    text: qsTr("<b>Clicking Submit</b> authorizes uploading your operation logs")
                     font.pixelSize: Theme.Typography.caption
                     color: Theme.Colors.textLabel
                     wrapMode: Text.WordWrap
