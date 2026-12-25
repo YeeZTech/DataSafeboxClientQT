@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 class SentryBridge : public QObject
@@ -12,9 +13,17 @@ class SentryBridge : public QObject
     explicit SentryBridge(QObject *parent = nullptr);
 
     Q_INVOKABLE void recordMessage(const QString &message, int level = 0);
+    Q_INVOKABLE void submitFeedback(const QString &message);
+
+    void setLogSources(const QString &logsDir, const QString &extraLogFile = QString());
 
     // C++-only helpers shared by main.cpp / DsccBridge / CasdoorHelper wiring so every call
     // site produces the same structured breadcrumb/event shape instead of ad-hoc strings.
+    static void setInitialized(bool initialized);
+    static bool isInitialized();
+    static void configureFeedback(const QString &dsn, const QString &release, const QString &environment);
+    static bool captureFeedback(const QString &message, const QStringList &logFilePaths = {});
+
     static void addBreadcrumb(const QString &category, const QString &level, const QString &message,
                               const QVariantMap &data = {});
     // Only explicit, user-blocking failures create Issues. Keys must be stable, untranslated
@@ -35,6 +44,14 @@ class SentryBridge : public QObject
     // writing to local logs or transmitting telemetry to Sentry.
     static QString redactText(const QString &input);
     static QVariantMap redactMap(const QVariantMap &input);
+
+  signals:
+    void feedbackSubmitted(bool success, const QString &errorMessage);
+
+  private:
+    QString m_logsDir;
+    QString m_extraLogFile;
+    bool m_feedbackInFlight = false;
 };
 
 #endif // SENTRYBRIDGE_H

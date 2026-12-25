@@ -397,8 +397,9 @@ jobs:
             echo "::warning::SENTRY_AUTH_TOKEN not set -- skipping Sentry release creation"
             exit 0
           fi
-          version="$(grep -m1 '^VERSION = ' datasafebox-qt-client.pro | sed 's/^VERSION = //')"
-          release="datasafebox-client@${version}"
+          version="$(grep -m1 '^VERSION = ' datasafebox-qt-client.pro | sed 's/^VERSION = //; s/[[:space:]]*$//')"
+          suffix="$(grep -m1 '^SENTRY_DEFAULT_VERSION_SUFFIX = ' datasafebox-qt-client.pro | sed 's/^SENTRY_DEFAULT_VERSION_SUFFIX = //; s/[[:space:]]*$//' || true)"
+          release="datasafebox-client@${version}${suffix}"
           sentry-cli releases new "$release"
           sentry-cli releases set-commits "$release" --local
           sentry-cli releases finalize "$release"

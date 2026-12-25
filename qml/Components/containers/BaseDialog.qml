@@ -22,6 +22,11 @@ Popup {
     background: null
     padding: 0
 
+    onOpened: {
+        if (typeof WindowFocusHelper !== "undefined" && WindowFocusHelper)
+            WindowFocusHelper.restoreFocus();
+    }
+
     Rectangle {
         id: dialogBg
         width: root.dialogWidth

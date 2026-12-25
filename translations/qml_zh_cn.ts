@@ -2530,6 +2530,10 @@ Location: %1</source>
         <source>Restore Domain</source>
         <translation>恢复安全域</translation>
     </message>
+    <message>
+        <source>Feedback submitted, thank you for your feedback!</source>
+        <translation>反馈已提交，感谢您的反馈！</translation>
+    </message>
 </context>
 <context>
     <name>PrimaryButton</name>
@@ -2565,6 +2569,10 @@ Location: %1</source>
         <location line="+39"/>
         <source>View Documentation</source>
         <translation>查看文档</translation>
+    </message>
+    <message>
+        <source>Feedback</source>
+        <translation>问题反馈</translation>
     </message>
     <message>
         <location line="+41"/>
@@ -2996,6 +3004,60 @@ Location: %1</source>
         <location line="+5"/>
         <source>OK</source>
         <translation>确定</translation>
+    </message>
+</context>
+<context>
+    <name>FeedbackDialog</name>
+    <message>
+        <source>Feedback</source>
+        <translation>问题反馈</translation>
+    </message>
+    <message>
+        <source>Failed to submit feedback, please try again later</source>
+        <translation>提交失败，请稍后重试</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Clicking Submit&lt;/b&gt; authorizes DataSafeBox to view your operation logs</source>
+        <translation>&lt;b&gt;点击提交&lt;/b&gt;意味着授权数据安全柜查看您的操作日志</translation>
+    </message>
+    <message>
+        <source>Description:</source>
+        <translation>问题描述：</translation>
+    </message>
+    <message>
+        <source>Please describe the issue you encountered</source>
+        <translation>请描述您遇到的问题</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Submitting...</source>
+        <translation>提交中...</translation>
+    </message>
+    <message>
+        <source>Submit</source>
+        <translation>提交</translation>
+    </message>
+    <message>
+        <source>Please enter a problem description</source>
+        <translation>请输入问题描述</translation>
+    </message>
+</context>
+<context>
+    <name>SentryBridge</name>
+    <message>
+        <source>Please enter a problem description</source>
+        <translation>请输入问题描述</translation>
+    </message>
+    <message>
+        <source>Feedback service is unavailable, please try again later</source>
+        <translation>反馈系统不可用，请稍后重试</translation>
+    </message>
+    <message>
+        <source>Failed to submit feedback, please try again later</source>
+        <translation>提交失败，请稍后重试</translation>
     </message>
 </context>
 <context>

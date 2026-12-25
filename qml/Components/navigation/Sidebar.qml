@@ -44,6 +44,7 @@ Rectangle {
     signal domainSelected(string domainCode, string pubKey, string name)
     signal refreshDomainsRequested
     signal pageRequested(string page)
+    signal feedbackRequested
     signal logoutRequested
     signal checkUpdateClicked
     signal minimizeWindowRequested
@@ -861,6 +862,7 @@ Rectangle {
             onPageRequested: function (page) {
                 sidebar.pageRequested(page);
             }
+            onFeedbackRequested: sidebar.feedbackRequested()
             onLogoutRequested: sidebar.logoutRequested()
             onCheckUpdateClicked: sidebar.checkUpdateClicked()
             onMinimizeWindowRequested: sidebar.minimizeWindowRequested()

@@ -54,10 +54,20 @@ TARGET = DataSafebox
 
 # Application version — Single Source of Truth
 # Change this value to update all installer XML files and the C++ APP_VERSION macro.
-VERSION = 1.1.6
+VERSION = 1.1.7
+
+# Sentry release suffix for development builds (isolates dev telemetry from released stats).
+# Clear SENTRY_DEFAULT_VERSION_SUFFIX before cutting a production release, or override via qmake SENTRY_VERSION_SUFFIX=.
+SENTRY_DEFAULT_VERSION_SUFFIX = -dev
+!defined(SENTRY_VERSION_SUFFIX, var) {
+    SENTRY_VERSION_SUFFIX = $$(SENTRY_VERSION_SUFFIX)
+    isEmpty(SENTRY_VERSION_SUFFIX): SENTRY_VERSION_SUFFIX = $$SENTRY_DEFAULT_VERSION_SUFFIX
+}
+SENTRY_VERSION = $${VERSION}$${SENTRY_VERSION_SUFFIX}
 
 # Inject into C++ code
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
+DEFINES += SENTRY_APP_VERSION=\\\"$$SENTRY_VERSION\\\"
 
 # Sync version and release date to installer XML files at qmake time
 CONFIG_XML = $$PWD/installer/config/config.xml
@@ -69,12 +79,13 @@ win32 {
     RELEASE_DATE = $$system(date +%Y-%m-%d)
     DUMMY = $$system("perl -i -pe 's|<Version>[^<]*</Version>|<Version>$$VERSION</Version>|; s|<ReleaseDate>[^<]*</ReleaseDate>|<ReleaseDate>$$RELEASE_DATE</ReleaseDate>|' '$$CONFIG_XML' '$$PKG_XML'")
 }
-message("Building version: $$VERSION ($$RELEASE_DATE)")
+message("Building version: $$VERSION (Sentry: $$SENTRY_VERSION, $$RELEASE_DATE)")
 
 # The following defines are for the application itself.
 SOURCES += \
     src/main.cpp \
     src/app/SingleApplication.cpp \
+    src/app/WindowFocusHelper.cpp \
     src/core/PathManager.cpp \
     src/core/LanguageManager.cpp \
     src/services/CasdoorHelper.cpp \
@@ -87,6 +98,7 @@ SOURCES += \
 HEADERS += \
     src/config/AppConfig.h \
     src/app/SingleApplication.h \
+    src/app/WindowFocusHelper.h \
     src/core/PathManager.h \
     src/core/LanguageManager.h \
     src/services/CasdoorHelper.h \
@@ -186,8 +198,9 @@ LIBS        += -L"$$SENTRY_ROOT_DIR/lib" -lsentry
 # Linux 上 sentry-native 的 crashpad backend 依赖 curl
 linux: LIBS += -lcurl
 # GetProcessMemoryInfo（SentryBridge 采集进程内存写入 Sentry app 上下文）来自 psapi；
-# SingleApplication 查询当前进程用户 SID 使用 advapi32。
-win32: LIBS += -lpsapi -ladvapi32
+# SingleApplication 查询当前进程用户 SID 使用 advapi32；
+# WindowFocusHelper 恢复 Win32 键盘焦点使用 user32。
+win32: LIBS += -lpsapi -ladvapi32 -luser32
 
 # 运行时依赖：
 #   Windows: sentry.dll + crashpad_handler.exe 需放入输出目录

@@ -218,6 +218,8 @@ ApplicationWindow {
         window.logoutInProgress = true;
         if (customerServiceDialog.opened)
             customerServiceDialog.close();
+        if (feedbackDialog.opened)
+            feedbackDialog.close();
 
         // Stop WebView timers/state but do NOT clear cookies yet —
         // CasdoorHelper needs casdoor_session_id for the server logout request.
@@ -467,6 +469,11 @@ ApplicationWindow {
         // 新增登录前弹窗时，记得一并加到这里。
         webContentSuppressed: serverSelectDialog.visible || serverAddressDialog.visible || pendingInstallWarningDialog.visible || forceUpdateDialog.visible || errorDialog.visible || checkFailedDialog.visible || noUpdateDialog.visible
 
+        onWebContentOnScreenChanged: {
+            if (!webContentOnScreen)
+                WindowFocusHelper.restoreFocus();
+        }
+
         onAuthCodeReceived: function (code, state) {
             CasdoorHelper.handleAuthCode(code, state);
         }
@@ -588,6 +595,7 @@ ApplicationWindow {
             onPageRequested: function (page) {
                 window.currentPage = page;
             }
+            onFeedbackRequested: feedbackDialog.open()
             onLogoutRequested: dataManager.logoutUser()
             onCheckUpdateClicked: window.requestManualUpdateCheck()
             onMinimizeWindowRequested: window.showMinimized()
@@ -944,6 +952,16 @@ ApplicationWindow {
         parent: Overlay.overlay
         x: parent.width - width - 15
         y: Math.max(8, parent.height - height - 93)
+        onClosed: Qt.callLater(function () {
+            WindowFocusHelper.restoreFocus();
+        })
+    }
+
+    // 问题反馈弹窗（收集问题描述与本地日志并上报至 Sentry User Feedback）
+    FeedbackDialog {
+        id: feedbackDialog
+        parent: Overlay.overlay
+        onSubmitted: window.showArchiveToast(qsTr("Feedback submitted, thank you for your feedback!"))
     }
 
     // Mandatory (force) update dialog. Parented to the overlay so it covers the
@@ -1149,11 +1167,11 @@ ApplicationWindow {
         onOpened: noUpdateTimer.start()
     }
 
-    // 归档/恢复成功提示 Toast (PRD 3.1.2.6)
+    // 归档/恢复/反馈成功提示 Toast (PRD 3.1.2.6)
     Popup {
         id: archiveToast
         padding: 0
-        width: Math.min(280, archiveToastLabel.implicitWidth + 80)
+        width: Math.min(460, archiveToastLabel.implicitWidth + 80)
         height: 56
         x: sidebarWidth + (mainContentArea.width - width) / 2
         y: (parent.height - height) / 2

@@ -13,6 +13,7 @@ Item {
     property int unreadMessageCount: 0
 
     signal pageRequested(string page)
+    signal feedbackRequested
     signal logoutRequested
     signal checkUpdateClicked
     signal minimizeWindowRequested
@@ -541,6 +542,47 @@ Item {
                     onClicked: {
                         userMenu.visible = false;
                         Qt.openUrlExternally(AppConfig.helpDocsUrl());
+                    }
+                }
+            }
+
+            Rectangle {
+                id: feedbackMenuItem
+                width: parent.width
+                height: 40
+                color: feedbackMouseArea.containsMouse ? Theme.Colors.secondary : "transparent"
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 12
+
+                    Image {
+                        width: 16
+                        height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: "qrc:/icons/icon-feedback.svg"
+                        sourceSize: Qt.size(16, 16)
+                        fillMode: Image.PreserveAspectFit
+                    }
+
+                    Text {
+                        text: qsTr("Feedback")
+                        font.pixelSize: Theme.Typography.body
+                        color: Theme.Colors.textMenu
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                MouseArea {
+                    id: feedbackMouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        userMenu.visible = false;
+                        root.feedbackRequested();
                     }
                 }
             }

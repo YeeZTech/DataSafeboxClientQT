@@ -8,6 +8,7 @@
 #include "SentryBridge.h"
 #include "SingleApplication.h"
 #include "UpdateManager.h"
+#include "WindowFocusHelper.h"
 #include "dscc/core/net/http/service_endpoints.h"
 #include "sentry.h"
 #include <QApplication>
@@ -25,6 +26,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -538,6 +540,11 @@ int main(int argc, char *argv[])
 #else
     const QString appVersion = QStringLiteral("unknown");
 #endif
+#ifdef SENTRY_APP_VERSION
+    const QString sentryAppVersion = QStringLiteral(SENTRY_APP_VERSION);
+#else
+    const QString sentryAppVersion = appVersion;
+#endif
 
     // Install message handler (for file logging and Sentry capture)
     {
@@ -550,7 +557,7 @@ int main(int argc, char *argv[])
             ;
         sentry_options_t *options = sentry_options_new();
         sentry_options_set_dsn(options, AppCfg::SENTRY_DSN);
-        sentry_options_set_release(options, qPrintable(QStringLiteral("datasafebox-client@") + appVersion));
+        sentry_options_set_release(options, qPrintable(QStringLiteral("datasafebox-client@") + sentryAppVersion));
         sentry_options_set_environment(options, AppCfg::currentProfile().isTest ? "test" : "production");
         // Structured Logs: a separate, always-on stream (shown in Sentry's Logs explorer and
         // trace-correlated on event detail pages) independent of breadcrumbs/Issues.
@@ -582,9 +589,13 @@ int main(int argc, char *argv[])
             if (sentryInitResult == 0)
             {
                 qInfo() << "[Config] Sentry initialized successfully";
+                SentryBridge::setInitialized(true);
+                SentryBridge::configureFeedback(
+                    QString::fromLatin1(AppCfg::SENTRY_DSN), QStringLiteral("datasafebox-client@") + sentryAppVersion,
+                    AppCfg::currentProfile().isTest ? QStringLiteral("test") : QStringLiteral("production"));
                 // sentry-native only auto-populates "os"/"trace"; fill in the rest by hand so
                 // crash reports carry the same app/device/locale context dianshu's events do.
-                SentryBridge::installStartupContexts(appVersion);
+                SentryBridge::installStartupContexts(sentryAppVersion);
             }
             else
             {
@@ -628,6 +639,11 @@ int main(int argc, char *argv[])
     SentryBridge *sentryBridge = new SentryBridge(&app);
     engine.rootContext()->setContextProperty("SentryBridge", sentryBridge);
 
+    // Reclaim native Win32 keyboard focus after QtWebView (WebView2) child windows
+    // move off-screen or are destroyed.
+    WindowFocusHelper *windowFocusHelper = new WindowFocusHelper(&app);
+    engine.rootContext()->setContextProperty("WindowFocusHelper", windowFocusHelper);
+
     // Register AppConfig (runtime server profile — selected on the login page)
     AppConfig *appConfig = new AppConfig(&app);
     engine.rootContext()->setContextProperty("AppConfig", appConfig);
@@ -666,6 +682,13 @@ int main(int argc, char *argv[])
     dscc::SetSoketiEndpoint(QLatin1String(AppCfg::currentProfile().soketiWsUrl), QLatin1String(AppCfg::SOKETI_APP_KEY));
     const QString dsccDbPath = pathManager->featureDataDir("dscc");
     QDir().mkpath(dsccDbPath);
+    const QString dsccCoreLogPath = QDir(appRootDir).filePath(QStringLiteral("dscc-core.log"));
+    sentryBridge->setLogSources(QDir(pathManager->cacheDir()).filePath(QStringLiteral("logs")), dsccCoreLogPath);
+    QObject::connect(pathManager, &PathManager::cacheDirChanged, sentryBridge,
+                     [sentryBridge, pathManager, dsccCoreLogPath]() {
+                         sentryBridge->setLogSources(QDir(pathManager->cacheDir()).filePath(QStringLiteral("logs")),
+                                                     dsccCoreLogPath);
+                     });
     DsccBridge *dsccBridge = new DsccBridge(QDir(dsccDbPath).filePath("meta.db"), dsccDbPath,
                                             QString::fromLatin1(AppCfg::currentProfile().apiBaseUrl), QString(), &app);
     dsccBridge->initialize();
@@ -818,6 +841,10 @@ int main(int argc, char *argv[])
         },
         Qt::QueuedConnection);
     engine.load(url);
+    if (!engine.rootObjects().isEmpty())
+    {
+        windowFocusHelper->attachWindow(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+    }
 
     int exitCode = app.exec();
     // Flush any queued events (warnings etc.) before closing

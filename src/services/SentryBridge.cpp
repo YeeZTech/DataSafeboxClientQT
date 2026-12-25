@@ -2,9 +2,17 @@
 #include "sentry.h"
 #include <QDateTime>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
+#include <QMap>
+#include <QMetaObject>
 #include <QMutex>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
@@ -13,6 +21,8 @@
 #include <QSysInfo>
 #include <QThread>
 #include <QTimeZone>
+#include <QUuid>
+#include <algorithm>
 #include <cstdint>
 
 // Sentry's device/app contexts want details Qt has no portable API for (physical memory,
@@ -78,6 +88,301 @@ sentry_value_t qVariantMapToSentryObject(const QVariantMap &map)
 QVariantMap g_staticDeviceContext;
 QString g_appVersion;
 QString g_appStartTime;
+
+// Mirror of SDK metadata needed when serializing User Feedback envelopes directly.
+// sentry-native 0.11.2's sentry_capture_feedback() drops scope data and has no attachment
+// hint API, so building the standard Sentry Feedback v2 envelope keeps attachment uploads
+// working identically across sentry-native 0.11 (Windows) and 0.17+ (macOS).
+struct FeedbackMetadata
+{
+    bool initialized = false;
+    QString dsn;
+    QString release;
+    QString environment;
+    QString userId;
+    QString userName;
+    QString userEmail;
+    QMap<QString, QString> tags;
+    QMap<QString, QVariantMap> contexts;
+};
+
+QMutex g_feedbackMutex;
+FeedbackMetadata g_feedbackMeta;
+
+// sentry-native caps a single envelope at SENTRY_MAX_ENVELOPE_ITEMS (10); reserve 1 slot
+// for the feedback item and bound each log attachment to 2 MiB (matching dianshu client).
+constexpr int kMaxFeedbackAttachments = 8;
+constexpr qint64 kMaxLogAttachmentBytes = 2 * 1024 * 1024;
+
+QString attachmentContentType(const QString &fileName)
+{
+    const QString ext = QFileInfo(fileName).suffix().toLower();
+    if (ext == QLatin1String("log") || ext == QLatin1String("txt"))
+    {
+        return QStringLiteral("text/plain");
+    }
+    if (ext == QLatin1String("json"))
+    {
+        return QStringLiteral("application/json");
+    }
+    return QStringLiteral("application/octet-stream");
+}
+
+bool isTextAttachment(const QString &contentType)
+{
+    return contentType == QLatin1String("text/plain") || contentType == QLatin1String("application/json");
+}
+
+QString sanitizeFilenamePrefix(const QString &raw)
+{
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty())
+    {
+        return QStringLiteral("unknown");
+    }
+    static const QRegularExpression kUnsafeChars(QStringLiteral("[^A-Za-z0-9._-]"));
+    QString sanitized = trimmed;
+    sanitized.replace(kUnsafeChars, QStringLiteral("_"));
+    return sanitized.isEmpty() ? QStringLiteral("unknown") : sanitized;
+}
+
+QStringList collectFeedbackLogFiles(const QString &logsDir, const QString &extraLogFile)
+{
+    QList<QFileInfo> candidates;
+    QSet<QString> seenPaths;
+
+    auto addCandidate = [&candidates, &seenPaths](const QFileInfo &info) {
+        if (!info.exists() || !info.isFile() || info.isSymLink() || info.size() <= 0)
+        {
+            return;
+        }
+        const QString normalized = QDir::cleanPath(info.absoluteFilePath());
+#ifdef Q_OS_WIN
+        const QString key = normalized.toLower();
+#else
+        const QString key = normalized;
+#endif
+        if (seenPaths.contains(key))
+        {
+            return;
+        }
+        seenPaths.insert(key);
+        candidates.append(info);
+    };
+
+    if (!logsDir.isEmpty())
+    {
+        QDir dir(logsDir);
+        if (dir.exists())
+        {
+            const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::NoSymLinks);
+            for (const QFileInfo &entry : entries)
+            {
+                addCandidate(entry);
+            }
+        }
+    }
+
+    if (!extraLogFile.isEmpty())
+    {
+        addCandidate(QFileInfo(extraLogFile));
+    }
+
+    std::sort(candidates.begin(), candidates.end(),
+              [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() > b.lastModified(); });
+
+    QStringList paths;
+    const int limit = qMin(static_cast<int>(candidates.size()), kMaxFeedbackAttachments);
+    paths.reserve(limit);
+    for (int i = 0; i < limit; ++i)
+    {
+        paths.append(candidates.at(i).absoluteFilePath());
+    }
+    return paths;
+}
+
+struct PreparedAttachment
+{
+    QString filename;
+    QString contentType;
+    QByteArray data;
+};
+
+QByteArray readLogAttachmentBytes(const QString &filePath, const QString &contentType)
+{
+    const QFileInfo info(filePath);
+    if (!info.exists() || !info.isFile() || info.isSymLink() || info.size() <= 0)
+    {
+        return {};
+    }
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return {};
+    }
+
+    static const QByteArray kTruncatedBanner("[... log truncated, showing tail ...]\n");
+    const qint64 totalSize = file.size();
+    const bool truncated = totalSize > kMaxLogAttachmentBytes;
+    QByteArray bytes;
+    if (truncated)
+    {
+        const qint64 tailLimit =
+            isTextAttachment(contentType) ? (kMaxLogAttachmentBytes - kTruncatedBanner.size()) : kMaxLogAttachmentBytes;
+        file.seek(qMax<qint64>(0, totalSize - tailLimit));
+        bytes = file.read(tailLimit);
+        if (isTextAttachment(contentType))
+        {
+            // Advance past a potentially partial UTF-8 line so the snippet starts cleanly.
+            const qsizetype firstNewline = bytes.indexOf('\n');
+            if (firstNewline >= 0 && firstNewline < qMin<qsizetype>(bytes.size(), 4096))
+            {
+                bytes.remove(0, firstNewline + 1);
+            }
+            bytes.prepend(kTruncatedBanner);
+        }
+    }
+    else
+    {
+        bytes = file.readAll();
+    }
+
+    if (bytes.isEmpty())
+    {
+        return {};
+    }
+
+    if (isTextAttachment(contentType))
+    {
+        const QString redacted = SentryBridge::redactText(QString::fromUtf8(bytes));
+        bytes = redacted.toUtf8();
+        if (bytes.size() > kMaxLogAttachmentBytes)
+        {
+            bytes.truncate(kMaxLogAttachmentBytes);
+        }
+    }
+    return bytes;
+}
+
+QByteArray buildFeedbackEnvelopeBytes(const FeedbackMetadata &meta, const QString &message,
+                                      const QList<PreparedAttachment> &attachments)
+{
+    const QString eventId = QUuid::createUuid().toString(QUuid::Id128);
+    const QString sentAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+
+    QJsonObject sdkObj;
+    sdkObj.insert(QStringLiteral("name"), QStringLiteral("sentry.native"));
+#ifdef SENTRY_SDK_VERSION
+    sdkObj.insert(QStringLiteral("version"), QStringLiteral(SENTRY_SDK_VERSION));
+#else
+    sdkObj.insert(QStringLiteral("version"), QStringLiteral("unknown"));
+#endif
+
+    QJsonObject envelopeHeader;
+    envelopeHeader.insert(QStringLiteral("event_id"), eventId);
+    envelopeHeader.insert(QStringLiteral("sent_at"), sentAt);
+    envelopeHeader.insert(QStringLiteral("sdk"), sdkObj);
+    if (!meta.dsn.isEmpty())
+    {
+        envelopeHeader.insert(QStringLiteral("dsn"), meta.dsn);
+    }
+
+    QJsonObject feedbackContext;
+    feedbackContext.insert(QStringLiteral("message"), QStringLiteral("【问题反馈】%1").arg(message));
+    const QString displayName = !meta.userName.isEmpty() ? meta.userName : QStringLiteral("用户反馈");
+    feedbackContext.insert(QStringLiteral("name"), displayName);
+    if (!meta.userEmail.isEmpty())
+    {
+        feedbackContext.insert(QStringLiteral("contact_email"), meta.userEmail);
+    }
+
+    QJsonObject contexts;
+    for (auto it = meta.contexts.constBegin(); it != meta.contexts.constEnd(); ++it)
+    {
+        contexts.insert(it.key(), QJsonObject::fromVariantMap(it.value()));
+    }
+    if (!contexts.contains(QStringLiteral("os")))
+    {
+        QJsonObject osObj;
+        osObj.insert(QStringLiteral("name"), QSysInfo::productType());
+        osObj.insert(QStringLiteral("version"), QSysInfo::productVersion());
+        osObj.insert(QStringLiteral("kernel_version"), QSysInfo::kernelVersion());
+        contexts.insert(QStringLiteral("os"), osObj);
+    }
+    contexts.insert(QStringLiteral("feedback"), feedbackContext);
+
+    QJsonObject feedbackEvent;
+    feedbackEvent.insert(QStringLiteral("event_id"), eventId);
+    feedbackEvent.insert(QStringLiteral("timestamp"), sentAt);
+    feedbackEvent.insert(QStringLiteral("level"), QStringLiteral("info"));
+    feedbackEvent.insert(QStringLiteral("platform"), QStringLiteral("native"));
+    feedbackEvent.insert(QStringLiteral("type"), QStringLiteral("feedback"));
+    if (!meta.release.isEmpty())
+    {
+        feedbackEvent.insert(QStringLiteral("release"), meta.release);
+    }
+    if (!meta.environment.isEmpty())
+    {
+        feedbackEvent.insert(QStringLiteral("environment"), meta.environment);
+    }
+    if (!meta.userId.isEmpty() || !meta.userName.isEmpty() || !meta.userEmail.isEmpty())
+    {
+        QJsonObject userObj;
+        if (!meta.userId.isEmpty())
+        {
+            userObj.insert(QStringLiteral("id"), meta.userId);
+        }
+        if (!meta.userName.isEmpty())
+        {
+            userObj.insert(QStringLiteral("username"), meta.userName);
+        }
+        if (!meta.userEmail.isEmpty())
+        {
+            userObj.insert(QStringLiteral("email"), meta.userEmail);
+        }
+        feedbackEvent.insert(QStringLiteral("user"), userObj);
+    }
+    if (!meta.tags.isEmpty())
+    {
+        QJsonObject tagsObj;
+        for (auto it = meta.tags.constBegin(); it != meta.tags.constEnd(); ++it)
+        {
+            tagsObj.insert(it.key(), it.value());
+        }
+        feedbackEvent.insert(QStringLiteral("tags"), tagsObj);
+    }
+    feedbackEvent.insert(QStringLiteral("contexts"), contexts);
+
+    const QByteArray feedbackPayload = QJsonDocument(feedbackEvent).toJson(QJsonDocument::Compact);
+    QJsonObject feedbackItemHeader;
+    feedbackItemHeader.insert(QStringLiteral("type"), QStringLiteral("feedback"));
+    feedbackItemHeader.insert(QStringLiteral("length"), static_cast<qint64>(feedbackPayload.size()));
+
+    QByteArray raw;
+    raw.append(QJsonDocument(envelopeHeader).toJson(QJsonDocument::Compact));
+    raw.append('\n');
+    raw.append(QJsonDocument(feedbackItemHeader).toJson(QJsonDocument::Compact));
+    raw.append('\n');
+    raw.append(feedbackPayload);
+    raw.append('\n');
+
+    for (const PreparedAttachment &att : attachments)
+    {
+        QJsonObject attHeader;
+        attHeader.insert(QStringLiteral("type"), QStringLiteral("attachment"));
+        attHeader.insert(QStringLiteral("length"), static_cast<qint64>(att.data.size()));
+        attHeader.insert(QStringLiteral("filename"), att.filename);
+        attHeader.insert(QStringLiteral("content_type"), att.contentType);
+
+        raw.append(QJsonDocument(attHeader).toJson(QJsonDocument::Compact));
+        raw.append('\n');
+        raw.append(att.data);
+        raw.append('\n');
+    }
+
+    return raw;
+}
 
 // Physical RAM: {total bytes, free bytes}. Zeroes mean "unavailable" and are dropped.
 struct MemoryInfo
@@ -296,6 +601,145 @@ SentryBridge::SentryBridge(QObject *parent) : QObject(parent)
 {
 }
 
+void SentryBridge::setInitialized(bool initialized)
+{
+    QMutexLocker locker(&g_feedbackMutex);
+    g_feedbackMeta.initialized = initialized;
+}
+
+bool SentryBridge::isInitialized()
+{
+    QMutexLocker locker(&g_feedbackMutex);
+    return g_feedbackMeta.initialized;
+}
+
+void SentryBridge::configureFeedback(const QString &dsn, const QString &release, const QString &environment)
+{
+    QMutexLocker locker(&g_feedbackMutex);
+    g_feedbackMeta.dsn = dsn;
+    g_feedbackMeta.release = release;
+    g_feedbackMeta.environment = environment;
+}
+
+void SentryBridge::setLogSources(const QString &logsDir, const QString &extraLogFile)
+{
+    m_logsDir = logsDir;
+    m_extraLogFile = extraLogFile;
+}
+
+bool SentryBridge::captureFeedback(const QString &message, const QStringList &logFilePaths)
+{
+    const QString trimmed = message.trimmed();
+    if (trimmed.isEmpty())
+    {
+        return false;
+    }
+
+    FeedbackMetadata metaSnapshot;
+    {
+        QMutexLocker locker(&g_feedbackMutex);
+        if (!g_feedbackMeta.initialized)
+        {
+            return false;
+        }
+        metaSnapshot = g_feedbackMeta;
+    }
+
+    const QString safeMessage = redactText(trimmed);
+    const QString userPrefix =
+        sanitizeFilenamePrefix(!metaSnapshot.userId.isEmpty() ? metaSnapshot.userId : metaSnapshot.userName);
+
+    QList<PreparedAttachment> attachments;
+    int attachmentIndex = 0;
+    for (const QString &filePath : logFilePaths)
+    {
+        if (attachments.size() >= kMaxFeedbackAttachments)
+        {
+            break;
+        }
+        const QFileInfo info(filePath);
+        const QString contentType = attachmentContentType(info.fileName());
+        const QByteArray data = readLogAttachmentBytes(filePath, contentType);
+        if (data.isEmpty())
+        {
+            continue;
+        }
+        ++attachmentIndex;
+        attachments.append(PreparedAttachment{
+            QStringLiteral("%1_%2_%3").arg(userPrefix).arg(attachmentIndex).arg(info.fileName()), contentType, data});
+    }
+
+    QByteArray rawEnvelope = buildFeedbackEnvelopeBytes(metaSnapshot, safeMessage, attachments);
+    sentry_envelope_t *envelope =
+        sentry_envelope_deserialize(rawEnvelope.constData(), static_cast<size_t>(rawEnvelope.size()));
+
+    // Mirror dianshu client's graceful degradation: if packaging with attachments fails,
+    // still send the user feedback text without attachments.
+    if (!envelope && !attachments.isEmpty())
+    {
+        attachments.clear();
+        rawEnvelope = buildFeedbackEnvelopeBytes(metaSnapshot, safeMessage, attachments);
+        envelope = sentry_envelope_deserialize(rawEnvelope.constData(), static_cast<size_t>(rawEnvelope.size()));
+    }
+
+    if (!envelope)
+    {
+        return false;
+    }
+
+    sentry_capture_envelope(envelope);
+    addBreadcrumb(QStringLiteral("feedback"), QStringLiteral("info"), QStringLiteral("user feedback submitted"),
+                  {{QStringLiteral("attachment_count"), static_cast<int>(attachments.size())}});
+    return true;
+}
+
+void SentryBridge::submitFeedback(const QString &message)
+{
+    const QString trimmed = message.trimmed();
+    if (trimmed.isEmpty())
+    {
+        emit feedbackSubmitted(false, tr("Please enter a problem description"));
+        return;
+    }
+    if (!isInitialized())
+    {
+        emit feedbackSubmitted(false, tr("Feedback service is unavailable, please try again later"));
+        return;
+    }
+    if (m_feedbackInFlight)
+    {
+        return;
+    }
+
+    m_feedbackInFlight = true;
+    const QString logsDir = m_logsDir;
+    const QString extraLogFile = m_extraLogFile;
+    QPointer<SentryBridge> self(this);
+
+    QThread *worker = QThread::create([self, trimmed, logsDir, extraLogFile]() {
+        const QStringList logFiles = collectFeedbackLogFiles(logsDir, extraLogFile);
+        const bool ok = SentryBridge::captureFeedback(trimmed, logFiles);
+        if (!self)
+        {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self,
+            [self, ok]() {
+                if (!self)
+                {
+                    return;
+                }
+                self->m_feedbackInFlight = false;
+                emit self->feedbackSubmitted(ok,
+                                             ok ? QString() : tr("Failed to submit feedback, please try again later"));
+            },
+            Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
 void SentryBridge::recordMessage(const QString &message, int level)
 {
     const char *levelName = "info";
@@ -463,6 +907,12 @@ void SentryBridge::captureCritical(const QString &eventKey, const QString &reaso
 
 void SentryBridge::setUser(const QString &id, const QString &username, const QString &email)
 {
+    {
+        QMutexLocker locker(&g_feedbackMutex);
+        g_feedbackMeta.userId = id;
+        g_feedbackMeta.userName = username;
+        g_feedbackMeta.userEmail = email;
+    }
     sentry_value_t user = sentry_value_new_object();
     if (!id.isEmpty())
     {
@@ -481,16 +931,30 @@ void SentryBridge::setUser(const QString &id, const QString &username, const QSt
 
 void SentryBridge::clearUser()
 {
+    {
+        QMutexLocker locker(&g_feedbackMutex);
+        g_feedbackMeta.userId.clear();
+        g_feedbackMeta.userName.clear();
+        g_feedbackMeta.userEmail.clear();
+    }
     sentry_remove_user();
 }
 
 void SentryBridge::setContext(const QString &key, const QVariantMap &data)
 {
+    {
+        QMutexLocker locker(&g_feedbackMutex);
+        g_feedbackMeta.contexts.insert(key, data);
+    }
     sentry_set_context(key.toUtf8().constData(), qVariantMapToSentryObject(data));
 }
 
 void SentryBridge::setTag(const QString &key, const QString &value)
 {
+    {
+        QMutexLocker locker(&g_feedbackMutex);
+        g_feedbackMeta.tags.insert(key, value);
+    }
     sentry_set_tag(key.toUtf8().constData(), value.toUtf8().constData());
 }
 

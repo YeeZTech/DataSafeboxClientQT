@@ -64,6 +64,7 @@
         <file alias="DataSafebox/Dialogs/AddVisibleUserDialog.qml">../qml/Dialogs/domain/AddVisibleUserDialog.qml</file>
         <file alias="DataSafebox/Dialogs/AppWhitelistDetailDialog.qml">../qml/Dialogs/domain/AppWhitelistDetailDialog.qml</file>
         <file alias="DataSafebox/Dialogs/CustomerServiceDialog.qml">../qml/Dialogs/common/CustomerServiceDialog.qml</file>
+        <file alias="DataSafebox/Dialogs/FeedbackDialog.qml">../qml/Dialogs/common/FeedbackDialog.qml</file>
         <file alias="DataSafebox/Dialogs/DeactivateConfirmDialog.qml">../qml/Dialogs/common/DeactivateConfirmDialog.qml</file>
         <file alias="DataSafebox/Dialogs/EncryptFileDialog.qml">../qml/Dialogs/encrypt/EncryptFileDialog.qml</file>
         <file alias="DataSafebox/Dialogs/EncryptFileSelector.qml">../qml/Dialogs/encrypt/EncryptFileSelector.qml</file>
@@ -114,6 +115,7 @@
         <file alias="icons/icon-settings.svg">../icons/icon-settings.svg</file>
         <file alias="icons/icon-bill.svg">../icons/icon-bill.svg</file>
         <file alias="icons/icon-help.svg">../icons/icon-help.svg</file>
+        <file alias="icons/icon-feedback.svg">../icons/icon-feedback.svg</file>
         <file alias="icons/icon-error.svg">../icons/icon-error.svg</file>
         <file alias="icons/icon-update-failed.svg">../icons/icon-update-failed.svg</file>
         <file alias="icons/icon-logout.svg">../icons/icon-logout.svg</file>

@@ -23,11 +23,26 @@
 
 namespace
 {
+struct CapturedAttachment
+{
+    QString filename;
+    QString contentType;
+    QByteArray data;
+};
+
+struct CapturedFeedback
+{
+    QJsonObject envelopeHeader;
+    QJsonObject event;
+    QList<CapturedAttachment> attachments;
+};
+
 struct RecordingTransport
 {
     QMutex mutex;
     QList<QJsonObject> events;
     QList<QJsonObject> logs;
+    QList<CapturedFeedback> feedbacks;
     std::atomic<int> flushes{0};
 
     static void send(sentry_envelope_t *envelope, void *state)
@@ -45,7 +60,13 @@ struct RecordingTransport
         char *serialized = sentry_envelope_serialize(envelope, &size);
         const QByteArray bytes(serialized, static_cast<qsizetype>(size));
         sentry_free(serialized);
-        qsizetype pos = bytes.indexOf('\n') + 1;
+        const qsizetype firstNewline = bytes.indexOf('\n');
+        const QJsonObject envHeader =
+            firstNewline > 0 ? QJsonDocument::fromJson(bytes.left(firstNewline)).object() : QJsonObject();
+        bool hasFeedback = false;
+        CapturedFeedback feedback;
+        feedback.envelopeHeader = envHeader;
+        qsizetype pos = firstNewline + 1;
         while (pos > 0 && pos < bytes.size())
         {
             const qsizetype end = bytes.indexOf('\n', pos);
@@ -53,15 +74,31 @@ struct RecordingTransport
                 break;
             const auto header = QJsonDocument::fromJson(bytes.mid(pos, end - pos)).object();
             const int length = header.value("length").toInt();
-            if (header.value("type") == "log")
+            const QByteArray itemPayload = bytes.mid(end + 1, length);
+            const QString type = header.value("type").toString();
+            if (type == "log")
             {
-                const auto payload = QJsonDocument::fromJson(bytes.mid(end + 1, length)).object();
+                const auto payload = QJsonDocument::fromJson(itemPayload).object();
                 for (const auto &item : payload.value("items").toArray())
                     self.logs.append(item.toObject());
+            }
+            else if (type == "feedback")
+            {
+                hasFeedback = true;
+                feedback.event = QJsonDocument::fromJson(itemPayload).object();
+            }
+            else if (type == "attachment")
+            {
+                feedback.attachments.append(CapturedAttachment{header.value("filename").toString(),
+                                                               header.value("content_type").toString(), itemPayload});
             }
             pos = end + 1 + length;
             if (pos < bytes.size() && bytes.at(pos) == '\n')
                 ++pos;
+        }
+        if (hasFeedback)
+        {
+            self.feedbacks.append(feedback);
         }
         sentry_envelope_free(envelope);
     }
@@ -76,6 +113,12 @@ struct RecordingTransport
     {
         QMutexLocker lock(&mutex);
         return logs;
+    }
+
+    QList<CapturedFeedback> feedbackSnapshot()
+    {
+        QMutexLocker lock(&mutex);
+        return feedbacks;
     }
 };
 } // namespace
@@ -109,6 +152,9 @@ class SentryBridgeTest : public QObject
         });
         sentry_options_set_transport(options, sink);
         QCOMPARE(sentry_init(options), 0);
+        SentryBridge::setInitialized(true);
+        SentryBridge::configureFeedback(QStringLiteral("https://offline-test@127.0.0.1:1/1"),
+                                        QStringLiteral("datasafebox-client@1.1.6"), QStringLiteral("test"));
     }
 
     void diagnosticsRetainLogsAndBreadcrumbsWithoutIssuesOrFlush()
@@ -352,6 +398,143 @@ class SentryBridgeTest : public QObject
         QCOMPARE(extra.value("domainPriKey").toString(), QStringLiteral("<redacted>"));
         QCOMPARE(extra.value("operation_id").toInt(), 9);
         QVERIFY(!extra.value("detail").toString().contains(fakeJwt));
+    }
+
+    void feedbackEnvelopeIncludesLogsRedactionAndMetadata()
+    {
+        SentryBridge::setUser(QStringLiteral("user-42"), QStringLiteral("alice"), QStringLiteral("alice@example.com"));
+        SentryBridge::setTag(QStringLiteral("language"), QStringLiteral("zh_cn"));
+        SentryBridge::setContext(QStringLiteral("app"), {{QStringLiteral("app_version"), QStringLiteral("1.1.6")}});
+
+        QTemporaryDir logDir;
+        QVERIFY(logDir.isValid());
+
+        const QString fakeJwt = QStringLiteral("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyMTIzIn0.c2lnbmF0dXJlMTIzNDU2");
+        const QString clientLogPath = logDir.filePath(QStringLiteral("datasafebox-client.log"));
+        {
+            QFile f(clientLogPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(QStringLiteral("INFO startup ok\nAuthorization: Bearer %1\ndomainPriKey=0xdeadbeef\n")
+                        .arg(fakeJwt)
+                        .toUtf8());
+        }
+
+        const QString bigLogPath = logDir.filePath(QStringLiteral("oversized.log"));
+        {
+            QFile f(bigLogPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("HEAD_MARKER\n");
+            const QByteArray chunk(1024, 'a');
+            for (int i = 0; i < 2300; ++i)
+            {
+                f.write(chunk);
+                f.write("\n");
+            }
+            f.write("TAIL_MARKER\n");
+        }
+
+        const QString emptyLogPath = logDir.filePath(QStringLiteral("empty.log"));
+        {
+            QFile f(emptyLogPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+
+        const int before = transport.feedbackSnapshot().size();
+        const QStringList paths = {clientLogPath, bigLogPath, emptyLogPath,
+                                   logDir.filePath(QStringLiteral("missing.log"))};
+        QVERIFY(SentryBridge::captureFeedback(QStringLiteral("上传失败 Bearer secret-token-999"), paths));
+
+        const auto feedbacks = transport.feedbackSnapshot();
+        QCOMPARE(feedbacks.size(), before + 1);
+        const auto &fb = feedbacks.last();
+
+        const QString eventId = fb.envelopeHeader.value("event_id").toString();
+        QCOMPARE(eventId.size(), 32);
+        QCOMPARE(fb.event.value("event_id").toString(), eventId);
+        QCOMPARE(fb.event.value("type").toString(), QStringLiteral("feedback"));
+        QCOMPARE(fb.event.value("level").toString(), QStringLiteral("info"));
+        QCOMPARE(fb.event.value("release").toString(), QStringLiteral("datasafebox-client@1.1.6"));
+        QCOMPARE(fb.event.value("environment").toString(), QStringLiteral("test"));
+
+        const QJsonObject user = fb.event.value("user").toObject();
+        QCOMPARE(user.value("id").toString(), QStringLiteral("user-42"));
+        QCOMPARE(user.value("username").toString(), QStringLiteral("alice"));
+        QCOMPARE(user.value("email").toString(), QStringLiteral("alice@example.com"));
+        QCOMPARE(fb.event.value("tags").toObject().value("language").toString(), QStringLiteral("zh_cn"));
+
+        const QJsonObject fbCtx = fb.event.value("contexts").toObject().value("feedback").toObject();
+        QVERIFY(fbCtx.value("message").toString().startsWith(QStringLiteral("【问题反馈】上传失败")));
+        QVERIFY(!fbCtx.value("message").toString().contains(QStringLiteral("secret-token-999")));
+        QCOMPARE(fbCtx.value("name").toString(), QStringLiteral("alice"));
+        QCOMPARE(fbCtx.value("contact_email").toString(), QStringLiteral("alice@example.com"));
+
+        QCOMPARE(fb.attachments.size(), 2);
+        QCOMPARE(fb.attachments.at(0).filename, QStringLiteral("user-42_1_datasafebox-client.log"));
+        QCOMPARE(fb.attachments.at(0).contentType, QStringLiteral("text/plain"));
+        QVERIFY(fb.attachments.at(0).data.contains("INFO startup ok"));
+        QVERIFY(!fb.attachments.at(0).data.contains(fakeJwt.toUtf8()));
+        QVERIFY(!fb.attachments.at(0).data.contains("0xdeadbeef"));
+
+        QCOMPARE(fb.attachments.at(1).filename, QStringLiteral("user-42_2_oversized.log"));
+        QVERIFY(fb.attachments.at(1).data.size() <= 2 * 1024 * 1024);
+        QVERIFY(fb.attachments.at(1).data.contains("TAIL_MARKER"));
+        QVERIFY(!fb.attachments.at(1).data.contains("HEAD_MARKER"));
+    }
+
+    void submitFeedbackAsyncCapsAttachmentsAndHandlesEdgeCases()
+    {
+        SentryBridge::clearUser();
+
+        QTemporaryDir manyLogsDir;
+        QVERIFY(manyLogsDir.isValid());
+        for (int i = 0; i < 12; ++i)
+        {
+            QFile f(manyLogsDir.filePath(QStringLiteral("app_%1.log").arg(i)));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+            f.write(QStringLiteral("line %1\n").arg(i).toUtf8());
+        }
+
+        SentryBridge bridge;
+        bridge.setLogSources(manyLogsDir.path());
+        QSignalSpy spy(&bridge, &SentryBridge::feedbackSubmitted);
+
+        // Empty message rejected synchronously without emitting envelope.
+        const int beforeEmpty = transport.feedbackSnapshot().size();
+        bridge.submitFeedback(QStringLiteral("   "));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), false);
+        QCOMPARE(transport.feedbackSnapshot().size(), beforeEmpty);
+
+        // Uninitialized Sentry rejected synchronously.
+        SentryBridge::setInitialized(false);
+        bridge.submitFeedback(QStringLiteral("should fail when uninitialized"));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), false);
+        QCOMPARE(transport.feedbackSnapshot().size(), beforeEmpty);
+        SentryBridge::setInitialized(true);
+
+        // Many logs capped at 8 attachments (so envelope stays within SENTRY_MAX_ENVELOPE_ITEMS=10).
+        bridge.submitFeedback(QStringLiteral("测试异步提交与附件上限"));
+        QVERIFY(spy.wait(5000));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), true);
+        const auto feedbacks = transport.feedbackSnapshot();
+        QCOMPARE(feedbacks.size(), beforeEmpty + 1);
+        QCOMPARE(feedbacks.last().attachments.size(), 8);
+        QVERIFY(feedbacks.last().attachments.first().filename.startsWith(QStringLiteral("unknown_1_")));
+        QCOMPARE(
+            feedbacks.last().event.value("contexts").toObject().value("feedback").toObject().value("name").toString(),
+            QStringLiteral("用户反馈"));
+
+        // Missing log directory degrades gracefully: still sends feedback with 0 attachments.
+        bridge.setLogSources(manyLogsDir.filePath(QStringLiteral("does-not-exist")));
+        bridge.submitFeedback(QStringLiteral("无日志目录降级测试"));
+        QVERIFY(spy.wait(5000));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toBool(), true);
+        const auto afterDegrade = transport.feedbackSnapshot();
+        QCOMPARE(afterDegrade.size(), beforeEmpty + 2);
+        QCOMPARE(afterDegrade.last().attachments.size(), 0);
     }
 
     void cleanupTestCase()
