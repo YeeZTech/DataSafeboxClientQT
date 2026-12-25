@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
+import QtQuick.Effects
 import DataSafebox.Theme 1.0 as Theme
 
 Item {
@@ -68,37 +69,38 @@ Item {
                     height: 16
                     source: "qrc:/icons/icon-user-avatar.svg"
                     fillMode: Image.PreserveAspectFit
-                    visible: root.currentUserAvatar === ""
+                    visible: !sidebarAvatarEffect.visible
                 }
 
-                Canvas {
-                    id: sidebarAvatarCanvas
+                // AnimatedImage 支持动态 GIF 以及 PNG/JPG/SVG 等静态头像，
+                // 配合 MultiEffect 圆形遮罩替代原只能截取首帧的 Canvas。
+                AnimatedImage {
+                    id: sidebarAvatarImage
                     anchors.fill: parent
-                    visible: root.currentUserAvatar !== ""
-                    property string avatarUrl: root.currentUserAvatar
-                    onAvatarUrlChanged: {
-                        if (avatarUrl !== "")
-                            loadImage(avatarUrl);
-                        requestPaint();
-                    }
-                    onImageLoaded: requestPaint()
-                    Component.onCompleted: {
-                        if (avatarUrl !== "")
-                            loadImage(avatarUrl);
-                    }
-                    onPaint: {
-                        var ctx = getContext("2d");
-                        ctx.clearRect(0, 0, width, height);
-                        if (avatarUrl !== "" && isImageLoaded(avatarUrl)) {
-                            ctx.save();
-                            ctx.beginPath();
-                            ctx.arc(width / 2, height / 2, width / 2, 0, Math.PI * 2);
-                            ctx.closePath();
-                            ctx.clip();
-                            ctx.drawImage(avatarUrl, 0, 0, width, height);
-                            ctx.restore();
-                        }
-                    }
+                    source: root.currentUserAvatar
+                    fillMode: Image.PreserveAspectFit
+                    clip: true
+                    smooth: true
+                    playing: root.visible && root.currentUserAvatar !== ""
+                    visible: false
+                }
+
+                Rectangle {
+                    id: sidebarAvatarMask
+                    anchors.fill: parent
+                    radius: width / 2
+                    visible: false
+                    layer.enabled: true
+                    layer.smooth: true
+                }
+
+                MultiEffect {
+                    id: sidebarAvatarEffect
+                    anchors.fill: parent
+                    source: sidebarAvatarImage
+                    maskEnabled: true
+                    maskSource: sidebarAvatarMask
+                    visible: root.currentUserAvatar !== "" && sidebarAvatarImage.status === AnimatedImage.Ready
                 }
             }
 

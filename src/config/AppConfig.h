@@ -79,9 +79,10 @@ inline constexpr ServerProfile TEST_PROFILE = {
 };
 
 // ── 共享配置（与环境无关）──────────────────────────────────
-// 厂商官网 & 帮助文档
+// 厂商官网、产品介绍 & 帮助文档
 inline constexpr const char *VENDOR_URL = "https://yeez.tech/";
 inline constexpr const char *VENDOR_COMPANY_NAME = "北京熠智科技有限公司";
+inline constexpr const char *PRODUCT_INTRO_URL = "https://dianshudata.com/story/datasafe_box/";
 inline constexpr const char *HELP_DOCS_URL = "https://help.yeez.tech/docs/dsbox";
 
 // 客服聊天（Chatwoot）
@@ -260,6 +261,10 @@ class AppConfig : public QObject
     Q_INVOKABLE QString vendorCompanyName() const
     {
         return QString::fromUtf8(AppCfg::VENDOR_COMPANY_NAME);
+    }
+    Q_INVOKABLE QString productIntroUrl() const
+    {
+        return QLatin1String(AppCfg::PRODUCT_INTRO_URL);
     }
     Q_INVOKABLE QString helpDocsUrl() const
     {

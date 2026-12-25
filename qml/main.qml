@@ -665,11 +665,24 @@ ApplicationWindow {
                 color: Theme.Colors.backgroundGray
                 visible: window.currentPage === "home"
 
-                Text {
+                Column {
                     anchors.centerIn: parent
-                    text: qsTr("Welcome to DataSafeBox Console")
-                    font.pixelSize: Theme.Typography.h1
-                    color: Theme.Colors.textSecondary
+                    spacing: 12
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: qsTr("Welcome to DataSafeBox Console")
+                        font.pixelSize: Theme.Typography.h1
+                        font.weight: Font.DemiBold
+                        color: Theme.Colors.primary
+                    }
+
+                    LinkText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: qsTr("Learn About DataSafeBox")
+                        fontSize: Theme.Typography.body
+                        onClicked: Qt.openUrlExternally(AppConfig.productIntroUrl())
+                    }
                 }
             }
 
@@ -854,6 +867,7 @@ ApplicationWindow {
                 anchors.topMargin: mainContentArea.contentTopOffset
                 visible: window.currentPage === "about"
 
+                productIntroUrl: AppConfig.productIntroUrl()
                 userAgreementUrl: "https://dianshudata.com/user-protocol"
                 historyVersionUrl: "https://help.yeez.tech/docs/2026dsdox-client-update-history"
 

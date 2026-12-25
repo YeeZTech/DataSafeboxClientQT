@@ -2432,6 +2432,10 @@ Location: %1</source>
         <translation>欢迎使用数据安全柜控制台</translation>
     </message>
     <message>
+        <source>Learn About DataSafeBox</source>
+        <translation>了解数据安全柜</translation>
+    </message>
+    <message>
         <location line="+168"/>
         <source>Default Cache Path:</source>
         <translation>默认缓存路径：</translation>
@@ -2643,6 +2647,10 @@ Location: %1</source>
     <message>
         <source>Check for Updates</source>
         <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>Product Overview</source>
+        <translation>产品介绍</translation>
     </message>
     <message>
         <source>User Agreement</source>

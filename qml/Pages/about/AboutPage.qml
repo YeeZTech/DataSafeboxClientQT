@@ -8,6 +8,7 @@ Item {
     // Destinations for the footer links. Empty by default — wired from the
     // host (main.qml) once the real URLs are available. Clicking a link with
     // an empty URL is a safe no-op.
+    property url productIntroUrl: ""
     property url userAgreementUrl: ""
     property url historyVersionUrl: ""
 
@@ -129,6 +130,23 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 12
+
+            LinkText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Product Overview")
+                fontSize: 12
+                onClicked: {
+                    if (root.productIntroUrl.toString() !== "")
+                        Qt.openUrlExternally(root.productIntroUrl);
+                }
+            }
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: 16
+                color: "#d9d9d9"
+            }
 
             LinkText {
                 anchors.verticalCenter: parent.verticalCenter
