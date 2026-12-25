@@ -466,6 +466,61 @@ Rectangle {
                                             sidebar.refreshDomainsRequested();
                                         }
                                     }
+
+                                    ToolTip {
+                                        id: domainRefreshTooltip
+                                        parent: domainRefreshBtn
+                                        visible: domainRefreshArea.containsMouse
+                                        delay: 0
+                                        padding: 0
+                                        // 位于刷新图标右上方（NE），避开上方"创建安全域"按钮；样式与详情页"费用承担方"提示一致
+                                        x: parent.width - 1
+                                        y: -height + 5
+                                        background: null
+
+                                        contentItem: Item {
+                                            implicitWidth: refreshTooltipBubble.width + 4
+                                            implicitHeight: refreshTooltipBubble.height + 3
+
+                                            Rectangle {
+                                                id: refreshTooltipBubble
+                                                x: 4
+                                                y: 0
+                                                width: refreshTooltipLabel.implicitWidth + 16
+                                                height: refreshTooltipLabel.implicitHeight + 10
+                                                radius: 4
+                                                color: Theme.Colors.tooltipBackground
+
+                                                Text {
+                                                    id: refreshTooltipLabel
+                                                    anchors.centerIn: parent
+                                                    text: qsTr("Refresh domain list")
+                                                    font.pixelSize: Theme.Typography.small
+                                                    color: Theme.Colors.primaryText
+                                                    wrapMode: Text.NoWrap
+                                                }
+                                            }
+
+                                            Canvas {
+                                                width: 8
+                                                height: 8
+                                                x: 0
+                                                y: refreshTooltipBubble.height - 5
+                                                onPaint: {
+                                                    var ctx = getContext("2d");
+                                                    ctx.clearRect(0, 0, width, height);
+                                                    ctx.fillStyle = Theme.Colors.tooltipBackground;
+                                                    ctx.beginPath();
+                                                    ctx.moveTo(5, 0);
+                                                    ctx.lineTo(0, 8);
+                                                    ctx.lineTo(8, 5);
+                                                    ctx.closePath();
+                                                    ctx.fill();
+                                                }
+                                                Component.onCompleted: requestPaint()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

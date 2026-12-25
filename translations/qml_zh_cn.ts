@@ -2109,6 +2109,10 @@ Status:
         <source>Archive</source>
         <translation>归档</translation>
     </message>
+    <message>
+        <source>Refresh domain list</source>
+        <translation>刷新安全域列表</translation>
+    </message>
 </context>
 <context>
     <name>UpdateDialog</name>
