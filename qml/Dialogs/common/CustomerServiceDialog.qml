@@ -21,6 +21,34 @@ Popup {
     focus: false
     closePolicy: Popup.CloseOnEscape
 
+    // 保活与加载态控制：首次打开时才创建 WebView（确保原生子窗口在 Popup 可见时初始化），
+    // 关闭时仅移出可视区而非销毁，二次打开可直接复用已加载的会话与 WebSocket。
+    property bool everOpened: false
+    property bool isShowing: false
+    property bool chatReady: false
+    property bool hasLoadError: false
+    readonly property bool webContentOnScreen: isShowing && chatReady && !hasLoadError
+
+    onAboutToShow: {
+        everOpened = true;
+        isShowing = true;
+        if (hasLoadError)
+            reloadChat();
+    }
+    onAboutToHide: {
+        isShowing = false;
+    }
+
+    function reloadChat() {
+        domReadyPoll.stop();
+        fallbackReadyTimer.stop();
+        hasLoadError = false;
+        chatReady = false;
+        if (webViewLoader.item) {
+            webViewLoader.item.url = buildWidgetUrl();
+        }
+    }
+
     // 淡入 + 向上滑入
     enter: Transition {
         NumberAnimation {
@@ -58,11 +86,43 @@ Popup {
         return url;
     }
 
-    // Loading is driven by webViewLoader.onLoaded: the WebView only exists while
-    // the dialog is open (see the loader below). We load Chatwoot's /widget URL
-    // directly instead of loadHtml() + sdk.js because QtWebView's WebView2
-    // backend ignores baseUrl (running under data:/about:blank where
-    // document.cookie throws SecurityError inside Chatwoot's sdk.js).
+    // Loading is driven by webViewLoader.onLoaded on first open, then kept alive
+    // off-screen while closed (matching CasdoorWebView's native-window pattern).
+    // We load Chatwoot's /widget URL directly instead of loadHtml() + sdk.js
+    // because QtWebView's WebView2 backend ignores baseUrl (running under
+    // data:/about:blank where document.cookie throws SecurityError inside
+    // Chatwoot's sdk.js).
+
+    // 轮询 Chatwoot Vue 应用是否已渲染出可见文本，避免在 LoadSucceededStatus 后
+    // SPA 挂载与首屏 XHR 返回前的短暂白屏直接露出。
+    Timer {
+        id: domReadyPoll
+        interval: 40
+        repeat: true
+        onTriggered: {
+            if (!webViewLoader.item)
+                return;
+            webViewLoader.item.runJavaScript("(function(){ var a = document.getElementById('app'); return !!(a && (a.innerText || '').trim().length > 0); })()", function (ready) {
+                if (ready === true && !root.chatReady && !root.hasLoadError) {
+                    domReadyPoll.stop();
+                    fallbackReadyTimer.stop();
+                    root.chatReady = true;
+                }
+            });
+        }
+    }
+
+    // 兜底定时器：防止未来 Chatwoot DOM 结构调整导致一直停留在加载态。
+    Timer {
+        id: fallbackReadyTimer
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            domReadyPoll.stop();
+            if (!root.chatReady && !root.hasLoadError)
+                root.chatReady = true;
+        }
+    }
 
     // ── 背景：极轻轮廓阴影 + 清晰边框 ──────────────────────
     background: Item {
@@ -205,34 +265,102 @@ Popup {
         }
 
         // ── Chatwoot 聊天内容 ─────────────────────────────────
-        // QtWebView renders into a native child window rather than into the Qt
-        // scene graph, and that window ignores QML visibility: created while the
-        // dialog is closed it would never show at all, and once shown it would
-        // keep covering the app after the dialog closes. So the WebView only
-        // exists while the dialog is open — which also matches the existing
-        // behaviour of reloading the chat on every open.
-        Loader {
-            id: webViewLoader
+        // WebView 必须挂在始终 visible: true 的 Overlay.overlay 下（不能作为 Popup 子项）：
+        // Popup 关闭时 visible 变为 false，Qt 6.10 的 QQuickWindowContainer 会销毁原生子
+        // HWND 及其内部 WebView2 Chrome_WidgetWin_0，导致二次打开时只剩空白宿主窗口。
+        // 挂在 Overlay.overlay 下后，关闭/加载/失败时仅把 x 移出窗口左侧，原生句柄与渲染
+        // 进程全程保活，再次打开可 ~0ms 恢复且不白屏。
+        Item {
+            id: webViewHost
             anchors.top: titleBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 13  // 必须 >= radius(12)，让底边圆角区域完整露出
 
-            active: root.visible
+            // 首次加载占位态（WebView 在屏外完成加载与首屏渲染前显示，消除白屏感）
+            Column {
+                anchors.centerIn: parent
+                spacing: 14
+                visible: !root.chatReady && !root.hasLoadError
+
+                BusyIndicator {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 32
+                    height: 32
+                    running: visible && root.isShowing
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Connecting to customer service...")
+                    font.pixelSize: Theme.Typography.body
+                    color: Theme.Colors.textLabel
+                }
+            }
+
+            // 加载失败回退态（允许一键重试）
+            Column {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 280)
+                spacing: 14
+                visible: root.hasLoadError
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Unable to connect to customer service, please check your network")
+                    font.pixelSize: Theme.Typography.body
+                    color: Theme.Colors.textLabel
+                    lineHeight: 1.4
+                }
+
+                SecondaryButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Retry")
+                    onClicked: root.reloadChat()
+                }
+            }
+        }
+
+        Loader {
+            id: webViewLoader
+            parent: root.Overlay.overlay
+            active: root.everOpened
+            x: root.webContentOnScreen ? root.x : -(root.width + 200)
+            y: root.y + titleBar.height
+            width: root.width
+            height: Math.max(0, root.height - titleBar.height - 13)
+            visible: true
             onLoaded: item.url = root.buildWidgetUrl()
 
             sourceComponent: WebView {
+                anchors.fill: parent
+                visible: true
                 httpUserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
                 onLoadingChanged: function (loadRequest) {
                     if (loadRequest.status === WebView.LoadSucceededStatus) {
+                        root.hasLoadError = false;
                         var currentUrl = url ? url.toString() : "";
                         if (currentUrl.indexOf(AppConfig.customerServiceUrl()) === 0) {
                             runJavaScript("window.authToken || ''", function (token) {
                                 if (typeof token === "string" && token.length > 0)
                                     AppConfig.setCustomerServiceConversation(token);
                             });
+                        }
+                        if (!root.chatReady) {
+                            domReadyPoll.restart();
+                            fallbackReadyTimer.restart();
+                        }
+                    } else if (loadRequest.status === WebView.LoadFailedStatus) {
+                        var failedUrl = url ? url.toString() : "";
+                        if (failedUrl.length > 0 && failedUrl !== "about:blank") {
+                            domReadyPoll.stop();
+                            fallbackReadyTimer.stop();
+                            root.chatReady = false;
+                            root.hasLoadError = true;
                         }
                     }
                 }

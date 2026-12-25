@@ -372,6 +372,18 @@
         <source>Contact Customer Service</source>
         <translation>联系客服</translation>
     </message>
+    <message>
+        <source>Connecting to customer service...</source>
+        <translation>正在连接客服…</translation>
+    </message>
+    <message>
+        <source>Unable to connect to customer service, please check your network</source>
+        <translation>无法连接客服，请检查网络连接</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
 </context>
 <context>
     <name>DeactivateConfirmDialog</name>
