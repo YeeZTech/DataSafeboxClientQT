@@ -222,6 +222,8 @@ ApplicationWindow {
             customerServiceDialog.close();
         if (feedbackDialog.opened)
             feedbackDialog.close();
+        if (logoutConfirmDialog.opened)
+            logoutConfirmDialog.close();
 
         // Stop WebView timers/state but do NOT clear cookies yet —
         // CasdoorHelper needs casdoor_session_id for the server logout request.
@@ -236,6 +238,7 @@ ApplicationWindow {
 
     function finishLogout() {
         window.logoutInProgress = false;
+        sidebar.collapseUserMenu();
         DsccBridge.clearCurrentUser();
         window.resetDsccUserState();
         window.currentUser = null;
@@ -334,6 +337,8 @@ ApplicationWindow {
                 customerServiceDialog.close();
             if (feedbackDialog.opened)
                 feedbackDialog.close();
+            if (logoutConfirmDialog.opened)
+                logoutConfirmDialog.close();
             if (arrearsAlertPopup.opened)
                 arrearsAlertPopup.close();
             if (casdoorLoginWebView && casdoorLoginWebView.clearState)
@@ -633,7 +638,11 @@ ApplicationWindow {
                 window.currentPage = page;
             }
             onFeedbackRequested: feedbackDialog.open()
-            onLogoutRequested: dataManager.logoutUser()
+            onLogoutRequested: {
+                if (customerServiceDialog.opened)
+                    customerServiceDialog.close();
+                logoutConfirmDialog.open();
+            }
             onCheckUpdateClicked: window.requestManualUpdateCheck()
             onMinimizeWindowRequested: window.showMinimized()
         }
@@ -1016,6 +1025,46 @@ ApplicationWindow {
         onClosed: Qt.callLater(function () {
             WindowFocusHelper.restoreFocus();
         })
+    }
+
+    // 退出登录二次确认弹窗（避免误触直接退出）
+    BaseDialog {
+        id: logoutConfirmDialog
+        parent: Overlay.overlay
+        dialogWidth: 420
+        title: qsTr("Confirm Logout")
+
+        Column {
+            width: parent.width
+            spacing: 20
+
+            Text {
+                width: parent.width
+                text: qsTr("Are you sure you want to log out? You will need to sign in again next time.")
+                font.pixelSize: Theme.Typography.body
+                color: Theme.Colors.textMenu
+                wrapMode: Text.WordWrap
+                lineHeight: 1.5
+            }
+
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+
+                SecondaryButton {
+                    text: qsTr("Cancel")
+                    onClicked: logoutConfirmDialog.close()
+                }
+
+                DangerButton {
+                    text: qsTr("Logout")
+                    onClicked: {
+                        logoutConfirmDialog.close();
+                        dataManager.logoutUser();
+                    }
+                }
+            }
+        }
     }
 
     // Mandatory (force) update dialog. Parented to the overlay so it covers the

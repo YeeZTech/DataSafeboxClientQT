@@ -2558,6 +2558,22 @@ Location: %1</source>
         <source>Session expired, please log in again</source>
         <translation>登录已过期，请重新登录</translation>
     </message>
+    <message>
+        <source>Confirm Logout</source>
+        <translation>确认退出登录</translation>
+    </message>
+    <message>
+        <source>Are you sure you want to log out? You will need to sign in again next time.</source>
+        <translation>确定要退出当前账号吗？退出后下次需要重新登录。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Logout</source>
+        <translation>退出登录</translation>
+    </message>
 </context>
 <context>
     <name>PrimaryButton</name>

@@ -49,6 +49,10 @@ Rectangle {
     signal checkUpdateClicked
     signal minimizeWindowRequested
 
+    function collapseUserMenu() {
+        userProfileSection.collapseMenu();
+    }
+
     color: Theme.Colors.backgroundSidebar
     border.color: Theme.Colors.borderSlate
     border.width: 1
