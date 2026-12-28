@@ -993,7 +993,7 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.rightMargin: 15
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 50
+        anchors.bottomMargin: 15
         z: 100
 
         Behavior on color {
@@ -1030,12 +1030,12 @@ ApplicationWindow {
     }
 
     // 客服聊天弹窗
-    // 定位：浮动按钮正上方（底距50 + 按钮35 + 间隔8 = 93），右边对齐按钮右边
+    // 定位：浮动按钮正上方（底距15 + 按钮35 + 间隔8 = 58），右边对齐按钮右边
     CustomerServiceDialog {
         id: customerServiceDialog
         parent: Overlay.overlay
         x: parent.width - width - 15
-        y: Math.max(8, parent.height - height - 93)
+        y: Math.max(8, parent.height - height - 58)
         onClosed: Qt.callLater(function () {
             WindowFocusHelper.restoreFocus();
         })
