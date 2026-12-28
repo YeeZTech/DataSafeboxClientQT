@@ -136,9 +136,9 @@ QtObject {
     readonly property color buttonTextDisabled: "#90a1b9"
     readonly property color buttonPrimaryHover: "#2A6A9A"
     readonly property color buttonPrimaryPressed: "#063367"
-    readonly property color buttonDanger: "#FB2C36"
-    readonly property color buttonDangerHover: "#FD7977"
-    readonly property color buttonDangerPressed: "#A40E20"
+    readonly property color buttonDanger: "#CF4A34"
+    readonly property color buttonDangerHover: "#B83E2A"
+    readonly property color buttonDangerPressed: "#9E3322"
 
     // Border colors (alias for consistency)
     readonly property color borderSlate: "#E6E6E6"  // Same as border per spec
