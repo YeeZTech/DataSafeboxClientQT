@@ -25,11 +25,12 @@ Item {
     }
 
     // 底部用户栏：始终固定在最下方，点击展开/收回上方抽屉菜单，避免双击误触退出登录。
+    // 收起未悬停时使用同色相全透明而非 "transparent" (#00000000)，避免 ColorAnimation 插值经过暗灰色导致闪烁。
     Rectangle {
         id: userProfileBar
         anchors.fill: parent
         z: 2
-        color: userProfileToggleArea.containsMouse ? Theme.Colors.secondary : (root.menuExpanded ? "white" : "transparent")
+        color: userProfileToggleArea.containsMouse ? Theme.Colors.secondary : (root.menuExpanded ? "white" : Qt.rgba(Theme.Colors.secondary.r, Theme.Colors.secondary.g, Theme.Colors.secondary.b, 0))
 
         Behavior on color {
             ColorAnimation {
