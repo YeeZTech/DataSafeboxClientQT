@@ -43,7 +43,7 @@ Item {
                 text: qsTr("Language")
                 font.pixelSize: Theme.Typography.h2
                 font.weight: Font.DemiBold
-                color: Theme.Colors.textTitle
+                color: "#7f8793"
             }
 
             Row {
@@ -54,7 +54,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Interface Language:")
                     font.pixelSize: Theme.Typography.h3
-                    color: "#7f8793"
+                    color: Theme.Colors.textTitle
                 }
 
                 // Segmented switch. Language names stay in their own language,
@@ -135,7 +135,7 @@ Item {
                 text: qsTr("Storage Path")
                 font.pixelSize: Theme.Typography.h2
                 font.weight: Font.DemiBold
-                color: Theme.Colors.textTitle
+                color: "#7f8793"
             }
 
             Row {
@@ -145,7 +145,7 @@ Item {
                 Text {
                     text: qsTr("Default Cache Path:")
                     font.pixelSize: Theme.Typography.h3
-                    color: "#7f8793"
+                    color: Theme.Colors.textTitle
                 }
 
                 Text {
