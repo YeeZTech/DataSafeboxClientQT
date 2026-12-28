@@ -1,4 +1,5 @@
 #include "AppConfig.h"
+#include "AppLifecycleManager.h"
 #include "ArrearsManager.h"
 #include "CasdoorHelper.h"
 #include "DsccBridge.h"
@@ -450,6 +451,8 @@ int main(int argc, char *argv[])
 
     // Replace QGuiApplication with SingleApplication
     SingleApplication app(argc, argv, "datasafebox-qt-client-single-instance");
+    // 主窗口在已登录态关闭时仅隐藏到托盘/后台，由 AppLifecycleManager 统一管理退出。
+    app.setQuitOnLastWindowClosed(false);
 
     // Check if another instance is running
     if (app.isRunning())
@@ -676,6 +679,13 @@ int main(int argc, char *argv[])
         SentryBridge::setTag(QStringLiteral("language"), languageCode);
     });
 
+    // Manage desktop tray & window close lifecycle (must be created after initial
+    // language is loaded so tray menu items immediately match the UI language).
+    AppLifecycleManager *appLifecycle = new AppLifecycleManager(&app);
+    engine.rootContext()->setContextProperty("AppLifecycle", appLifecycle);
+    QObject::connect(languageManager, &LanguageManager::languageChanged, appLifecycle,
+                     &AppLifecycleManager::retranslate);
+
     // Register DsccBridge (business logic dynamic library)
     // 向 DSCC 注入当前环境的服务地址（SSO 用户查询 + OpenBao KMS + Soketi 推送），
     // 必须在任何 DSCC 网络操作之前完成。
@@ -850,7 +860,19 @@ int main(int argc, char *argv[])
     engine.load(url);
     if (!engine.rootObjects().isEmpty())
     {
-        windowFocusHelper->attachWindow(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+        auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        windowFocusHelper->attachWindow(mainWindow);
+        appLifecycle->attachWindow(mainWindow);
+        if (mainWindow)
+        {
+            QObject::connect(&app, &SingleApplication::messageReceived, appLifecycle,
+                             [appLifecycle](const QString &msg) {
+                                 if (msg == QLatin1String("wakeup"))
+                                 {
+                                     appLifecycle->showMainWindow();
+                                 }
+                             });
+        }
     }
 
     int exitCode = app.exec();

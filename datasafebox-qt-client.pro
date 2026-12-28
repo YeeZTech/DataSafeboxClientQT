@@ -84,6 +84,7 @@ message("Building version: $$VERSION (Sentry: $$SENTRY_VERSION, $$RELEASE_DATE)"
 # The following defines are for the application itself.
 SOURCES += \
     src/main.cpp \
+    src/app/AppLifecycleManager.cpp \
     src/app/SingleApplication.cpp \
     src/app/WindowFocusHelper.cpp \
     src/core/PathManager.cpp \
@@ -98,6 +99,7 @@ SOURCES += \
 
 HEADERS += \
     src/config/AppConfig.h \
+    src/app/AppLifecycleManager.h \
     src/app/SingleApplication.h \
     src/app/WindowFocusHelper.h \
     src/core/PathManager.h \

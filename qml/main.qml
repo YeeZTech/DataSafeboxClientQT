@@ -279,6 +279,21 @@ ApplicationWindow {
         }
     }
 
+    // 已登录（未退出）时点击关闭按钮隐藏到后台（Windows 系统托盘 / macOS 保留 Dock）；
+    // 未登录、已退出或收到应用级退出指令（如托盘退出 / macOS Cmd+Q）时直接退出软件。
+    onClosing: function (close) {
+        if (AppLifecycle.quitting)
+            return;
+        if (window.isLoggedIn && !window.logoutInProgress) {
+            close.accepted = false;
+            Qt.callLater(function () {
+                AppLifecycle.hideToBackground();
+            });
+        } else {
+            AppLifecycle.requestQuit();
+        }
+    }
+
     Timer {
         id: casdoorRetryTimer
         interval: 800

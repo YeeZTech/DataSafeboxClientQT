@@ -3109,6 +3109,25 @@ Location: %1</source>
     </message>
 </context>
 <context>
+    <name>AppLifecycleManager</name>
+    <message>
+        <source>DataSafeBox Console</source>
+        <translation>数据安全柜控制台</translation>
+    </message>
+    <message>
+        <source>Open DataSafeBox Console</source>
+        <translation>打开数据安全柜控制台</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>退出</translation>
+    </message>
+    <message>
+        <source>Minimized to system tray. Click the tray icon to reopen.</source>
+        <translation>已最小化到系统托盘，点击托盘图标可重新打开。</translation>
+    </message>
+</context>
+<context>
     <name>Utils</name>
     <message>
         <location filename="../qml/Theme/Utils.qml" line="+138"/>
