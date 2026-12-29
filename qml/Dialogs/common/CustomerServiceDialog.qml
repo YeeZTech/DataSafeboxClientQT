@@ -235,23 +235,42 @@ Popup {
             Rectangle {
                 z: 1
                 anchors.right: parent.right
-                anchors.rightMargin: 10
+                anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
-                width: 28
-                height: 28
-                radius: 14
-                color: closeBtnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : "transparent"
+                width: 32
+                height: 32
+                radius: 8
+                color: closeBtnArea.pressed ? Qt.rgba(1, 1, 1, 0.30) : (closeBtnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0))
                 Behavior on color {
                     ColorAnimation {
-                        duration: 100
+                        duration: 120
                     }
                 }
 
-                Text {
+                Item {
                     anchors.centerIn: parent
-                    text: "✕"
-                    color: "white"
-                    font.pixelSize: Theme.Typography.caption
+                    width: 14
+                    height: 14
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 17
+                        height: 1.75
+                        radius: 0.875
+                        rotation: 45
+                        antialiasing: true
+                        color: "white"
+                    }
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 17
+                        height: 1.75
+                        radius: 0.875
+                        rotation: -45
+                        antialiasing: true
+                        color: "white"
+                    }
                 }
 
                 MouseArea {
