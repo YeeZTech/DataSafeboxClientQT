@@ -121,26 +121,53 @@ Rectangle {
 
                     readonly property real maxBubbleWidth: Overlay.overlay ? Math.max(160, Overlay.overlay.width - 16) : 400
                     readonly property real bubbleWidth: Math.min(Math.max(domainNameTooltipText.implicitWidth + 16, 120), maxBubbleWidth)
+                    property real arrowX: (bubbleWidth - 10) / 2
 
-                    x: {
+                    // mapToItem() 不是响应式绑定：列表项在布局完成、展开归档、滚动或窗口变化后
+                    // 位置都会变动，必须在显示前及尺寸/滚动变化时主动重新计算坐标。
+                    function updatePosition() {
+                        if (!Overlay.overlay)
+                            return;
                         var p = domainNameText.mapToItem(Overlay.overlay, 0, 0);
-                        var desired = p.x + (domainNameText.width - bubbleWidth) / 2;
+                        var desiredX = p.x + (domainNameText.width - bubbleWidth) / 2;
                         var minX = 8;
-                        var maxX = Overlay.overlay ? (Overlay.overlay.width - bubbleWidth - 8) : desired;
-                        return Math.max(minX, Math.min(desired, maxX));
+                        var maxX = Overlay.overlay.width - bubbleWidth - 8;
+                        var nextX = Math.max(minX, Math.min(desiredX, maxX));
+                        var targetCenterX = p.x + domainNameText.width / 2;
+                        x = nextX;
+                        y = Math.max(8, p.y - bubbleBackground.height - 8);
+                        arrowX = Math.max(8, Math.min(bubbleWidth - 18, targetCenterX - nextX - 5));
                     }
-                    y: {
-                        var p = domainNameText.mapToItem(Overlay.overlay, 0, 0);
-                        return p.y - bubbleBackground.height - 8;
+
+                    onAboutToShow: updatePosition()
+                    onBubbleWidthChanged: {
+                        if (visible)
+                            updatePosition();
+                    }
+
+                    Connections {
+                        target: navigationScrollView.contentItem
+                        enabled: domainNameTooltip.visible
+                        function onContentYChanged() {
+                            domainNameTooltip.updatePosition();
+                        }
                     }
 
                     background: Item {
+                        implicitWidth: bubbleBackground.width
+                        implicitHeight: bubbleBackground.height + 5
+
                         Rectangle {
                             id: bubbleBackground
                             width: domainNameTooltip.bubbleWidth
                             height: Math.max(28, domainNameTooltipText.implicitHeight + 10)
                             color: Theme.Colors.tooltipBackground
                             radius: 4
+
+                            onHeightChanged: {
+                                if (domainNameTooltip.visible)
+                                    domainNameTooltip.updatePosition();
+                            }
 
                             Text {
                                 id: domainNameTooltipText
@@ -157,7 +184,7 @@ Rectangle {
                                 width: 10
                                 height: 5
                                 anchors.top: parent.bottom
-                                anchors.horizontalCenter: parent.horizontalCenter
+                                x: domainNameTooltip.arrowX
                                 onPaint: {
                                     var ctx = getContext("2d");
                                     ctx.reset();

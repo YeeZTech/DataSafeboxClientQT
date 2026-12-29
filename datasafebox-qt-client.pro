@@ -58,7 +58,7 @@ VERSION = 1.1.7
 
 # Sentry release suffix for development builds (isolates dev telemetry from released stats).
 # Clear SENTRY_DEFAULT_VERSION_SUFFIX before cutting a production release, or override via qmake SENTRY_VERSION_SUFFIX=.
-SENTRY_DEFAULT_VERSION_SUFFIX = -dev
+SENTRY_DEFAULT_VERSION_SUFFIX =
 !defined(SENTRY_VERSION_SUFFIX, var) {
     SENTRY_VERSION_SUFFIX = $$(SENTRY_VERSION_SUFFIX)
     isEmpty(SENTRY_VERSION_SUFFIX): SENTRY_VERSION_SUFFIX = $$SENTRY_DEFAULT_VERSION_SUFFIX
